@@ -22,6 +22,7 @@ export function TeamGate({ App, Header, ThemeProvider }) {
   const [password, setPassword] = useState("");
   const [staySignedIn, setStaySignedIn] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const restoring = useRef(null);
@@ -58,6 +59,7 @@ export function TeamGate({ App, Header, ThemeProvider }) {
     if (busy || checking) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       setSession(await callApi("login", { email, password, staySignedIn }));
     } catch (error) {
@@ -91,7 +93,15 @@ export function TeamGate({ App, Header, ThemeProvider }) {
     }
   }
 
-  if (session) return <App team={{ user: session.user, call, signOut, accountError: error }} />;
+  async function changePassword(passwords) {
+    await call("change-password", passwords);
+    setEmail(session.user.email);
+    setSession(null);
+    setStaySignedIn(false);
+    setNotice("Password changed. Sign in with your new password.");
+  }
+
+  if (session) return <App team={{ user: session.user, call, signOut, changePassword, accountError: error }} />;
   return <ThemeProvider>
     <section className="app team-app team-sign-in">
       <Header />
@@ -100,6 +110,7 @@ export function TeamGate({ App, Header, ThemeProvider }) {
         {checking ? <p className="message team-session-status" role="status">Checking sign-in…</p> :
         <form className="payment-details team-form" onSubmit={login}>
           <h2>Admin sign-in</h2>
+          {notice && <p className="message" role="status">{notice}</p>}
           <TextInput label="Email" type="email" value={email} onChange={setEmail}
             autoComplete="username" width="100%" isRequired />
           <TextInput label="Password" type="password" value={password} onChange={setPassword}

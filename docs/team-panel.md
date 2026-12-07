@@ -4,9 +4,11 @@ The team build retains the payment card, QR display, and PNG export from QR Ph O
 
 From **Export**, choose a saved QR to download its PNG or payment card. The saved QR's name is used in the filename and on the payment card. **Download QR** exports the bare QR image. The code carries the custom name only if **Include custom name in the QR** was selected when it was generated.
 
+In **Account settings**, admins can change their own password by entering the current password. After a successful change, they sign in again with the new password. Admins can also save a nickname and turn on **Show only my nickname in History** to replace their email on past and future entries. History identifies removed accounts as **Former admin**.
+
 ## Configure the admin workspace
 
-1. Create a Supabase project and run [team.sql](../supabase/team.sql), then [saved-qrs.sql](../supabase/saved-qrs.sql) in the SQL Editor. For an existing deployment with the base schema, run only `saved-qrs.sql` before deploying this update.
+1. Create a Supabase project and run [team.sql](../supabase/team.sql), [saved-qrs.sql](../supabase/saved-qrs.sql), and [account-settings.sql](../supabase/account-settings.sql) in that order in the SQL Editor. For a deployment that already has saved QRs, apply only `account-settings.sql` before deploying this update.
 2. Turn off **Allow new users to sign up** under Supabase Auth settings. Under **Authentication → Users → Add user → Create new user**, use each approved admin's own email and a unique password. Provision the account directly and share any initial credential privately. Copy the user's UUID and grant access with the SQL below. Removing the membership revokes access to the team API.
 3. Connect the GitHub repository to the Vercel project and set **Production → Branch Tracking** to `team-admin-panel`. Vercel Hobby is for personal or noncommercial use. [Vercel terms](https://vercel.com/legal/terms#hobby-plan)
 4. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` in Vercel's Production environment and deploy the branch. Keep the secret key in server environment variables. The included `vercel.json` selects the admin build.

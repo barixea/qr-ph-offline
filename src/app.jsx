@@ -12,6 +12,7 @@ import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } fr
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, prepareQr } from "./qr.js";
 import { QrImage } from "./qr-image.jsx";
+import { TeamAccountSettings } from "./team-account.jsx";
 import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
 import "./styles.css";
@@ -33,7 +34,7 @@ const historyDate = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", time
 const quickAmounts = [50, 100, 250, 500];
 const panels = [["history", "History", "clock"], ["preview", "QR", QrNavigationIcon],
   ["export", "Export", "arrowDown"]];
-const teamPanels = [...panels, ["saved", "Saved QRs", BookmarkIcon]];
+const teamPanels = [...panels, ["saved", "Saved QRs", BookmarkIcon], ["account", "Account", AccountIcon]];
 const icons = {
   image: <><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m3.5 17 5-4 3 3 4.5-5 4.5 5"/></>,
   paste: <><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="6" rx="2"/><path d="m9 12-3 3 3 3m6-6 3 3-3 3"/></>,
@@ -42,6 +43,7 @@ const icons = {
   card: <><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 6h6m-5 12h4"/><rect x="9" y="9" width="6" height="6" rx="1"/></>,
   download: <><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></>,
   check: <path d="m6 12 4 4 8-8"/>,
+  account: <><circle cx="12" cy="8" r="4"/><path d="M4.5 21v-1a7.5 7.5 0 0 1 15 0v1"/></>,
   edit: <path d="m13 6 5 5M5 19l1-5L16 4a2 2 0 0 1 4 4L10 18Z"/>,
   trash: <><path d="M4 7h16m-11 0V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5"/></>,
 };
@@ -76,6 +78,10 @@ function Icon({ name, ...props }) {
 
 function QrNavigationIcon(props) {
   return <Icon name="qr" {...props} />;
+}
+
+function AccountIcon(props) {
+  return <Icon name="account" {...props} />;
 }
 
 function ImportMethod({ icon, children }) {
@@ -753,6 +759,10 @@ function App({ team }) {
                 setTeamPayment(payment => payment?.id === id ? null : payment);
                 setSavedExport(payment => payment?.id === id ? null : payment);
               }} />}
+          </section>}
+          {team && <section className="panel" id="account-panel" aria-labelledby="account-heading" hidden={activePanel !== "account"}>
+            <h2 className="panel-title" id="account-heading" tabIndex={-1}>Account settings</h2>
+            {activePanel === "account" && <TeamAccountSettings team={team} />}
           </section>}
         </main>
         <nav className="app-nav" aria-label="Payment workflow">

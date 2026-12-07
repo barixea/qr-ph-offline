@@ -4,6 +4,13 @@ import { generateTeamPayment, paymentAmount } from "../src/team-payment.js";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fields = "id,name,active";
 const historyFields = "id,name,amount,issuer,created_at";
+const accountFields = "nickname,history_nickname_only";
+const passwordErrors = new Map([
+  ["invalid_credentials", "The current password is incorrect."],
+  ["current_password_mismatch", "The current password is incorrect."],
+  ["same_password", "Choose a password different from your current password."],
+  ["weak_password", "The new password does not meet the password requirements."],
+]);
 const savedFields = "id,name,amount,active,created_at,payload";
 const savedPageSize = 25;
 const savedTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
@@ -31,12 +38,16 @@ function savedPreview({ payload, ...entry }) {
   return entry.active ? { ...entry, payload } : entry;
 }
 
+function accountSettings({ nickname, history_nickname_only }) {
+  return { nickname, historyNicknameOnly: history_nickname_only };
+}
+
 export async function teamRequest(action, body, token, env = process.env, refreshToken) {
   if (action === "restore" && !refreshToken) return null;
   const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: publicKey, SUPABASE_SECRET_KEY: secretKey } = env;
   if (!url || !publicKey || !secretKey) throw new RequestError(503, "The team database is not configured.");
 
-  async function supabase(path, { key = secretKey, bearer, data, method, prefer } = {}) {
+  async function supabase(path, { key = secretKey, bearer, data, method, prefer, changingPassword } = {}) {
     const response = await fetch(new URL(path, url), {
       method: method ?? (data ? "POST" : "GET"),
       redirect: "error",
@@ -50,6 +61,12 @@ export async function teamRequest(action, body, token, env = process.env, refres
     });
     if (!response.ok) {
       if (response.status === 429) throw new RequestError(429, "Too many requests. Try again in a moment.");
+      if (changingPassword) {
+        const error = await response.json().catch(() => null);
+        const message = passwordErrors.get(error?.error_code);
+        if (message) throw new RequestError(400, message);
+        throw new RequestError(502, "The password change could not be confirmed. Try signing in again.");
+      }
       if (path.startsWith("/auth/") && response.status < 500) {
         throw new RequestError(401, "Sign-in failed or your session expired.");
       }
@@ -60,9 +77,9 @@ export async function teamRequest(action, body, token, env = process.env, refres
   }
 
   async function admin(profile) {
-    const [record] = await supabase("/rest/v1/team_members?select=role&user_id=eq." + profile.id);
+    const [record] = await supabase("/rest/v1/team_members?select=role," + accountFields + "&user_id=eq." + profile.id);
     if (record?.role !== "admin") throw new RequestError(403, "This account does not have QR admin access.");
-    return { email: profile.email };
+    return record;
   }
 
   if (action === "login") {
@@ -73,8 +90,9 @@ export async function teamRequest(action, body, token, env = process.env, refres
     const result = await supabase("/auth/v1/token?grant_type=password", {
       key: publicKey, data: { email: body.email.trim(), password: body.password },
     });
+    await admin(result.user);
     return {
-      user: await admin(result.user),
+      user: { email: result.user.email },
       token: result.access_token,
       refreshToken: body.staySignedIn === true ? result.refresh_token : null,
     };
@@ -83,7 +101,8 @@ export async function teamRequest(action, body, token, env = process.env, refres
     const result = await supabase("/auth/v1/token?grant_type=refresh_token", {
       key: publicKey, data: { refresh_token: refreshToken },
     });
-    return { user: await admin(result.user), token: result.access_token, refreshToken: result.refresh_token };
+    await admin(result.user);
+    return { user: { email: result.user.email }, token: result.access_token, refreshToken: result.refresh_token };
   }
   if (action === "logout") {
     if (token) {
@@ -98,12 +117,53 @@ export async function teamRequest(action, body, token, env = process.env, refres
 
   if (!token) throw new RequestError(401, "Sign in to use the team panel.");
   const profile = await supabase("/auth/v1/user", { key: publicKey, bearer: token });
-  const user = await admin(profile);
+  const member = await admin(profile);
+  if (action === "account-settings") return accountSettings(member);
+  if (action === "save-account-settings") {
+    const { nickname, historyNicknameOnly } = body;
+    if (typeof nickname !== "string" || nickname.length > 40 || /[\u0000-\u001f\u007f]/.test(nickname)) {
+      throw new RequestError(400, "Use a nickname of up to 40 characters.");
+    }
+    if (typeof historyNicknameOnly !== "boolean") throw new RequestError(400, "Choose how your name appears in History.");
+    if (historyNicknameOnly && !nickname.trim()) throw new RequestError(400, "Enter a nickname before hiding your email.");
+    const [updated] = await supabase("/rest/v1/team_members?select=" + accountFields + "&user_id=eq." + profile.id, {
+      method: "PATCH", prefer: "return=representation",
+      data: { nickname: nickname.trim(), history_nickname_only: historyNicknameOnly },
+    });
+    if (!updated) throw new RequestError(403, "This account does not have QR admin access.");
+    return accountSettings(updated);
+  }
+  if (action === "change-password") {
+    const { currentPassword, newPassword } = body;
+    if ([currentPassword, newPassword].some(value => typeof value !== "string" || !value || value.length > 200)) {
+      throw new RequestError(400, "Enter your current password and a new password.");
+    }
+    if (currentPassword === newPassword) throw new RequestError(400, "Choose a password different from your current password.");
+
+    // Reauthenticate even when the Supabase project does not require the current password.
+    const verified = await supabase("/auth/v1/token?grant_type=password", {
+      key: publicKey, data: { email: profile.email, password: currentPassword }, changingPassword: true,
+    });
+    if (verified.user?.id !== profile.id || !verified.access_token) {
+      throw new RequestError(502, "The password change could not be confirmed. Try signing in again.");
+    }
+    try {
+      await supabase("/auth/v1/user", {
+        key: publicKey, bearer: verified.access_token, method: "PUT", changingPassword: true,
+        data: { current_password: currentPassword, password: newPassword },
+      });
+    } finally {
+      await supabase("/auth/v1/logout?scope=local", {
+        key: publicKey, bearer: verified.access_token, method: "POST",
+      }).catch(() => {});
+    }
+    return { ok: true };
+  }
   if (action === "recipients") {
     return supabase("/rest/v1/team_recipients?select=" + fields + "&active=eq.true&order=name.asc");
   }
   if (action === "history") {
-    return supabase("/rest/v1/team_qr_history?select=" + historyFields + "&order=created_at.desc&limit=100");
+    return supabase("/rest/v1/team_history_display?select=" + historyFields + "&order=created_at.desc&limit=100");
   }
   if (action === "saved-qrs") {
     const query = new URLSearchParams({
@@ -172,10 +232,10 @@ export async function teamRequest(action, body, token, env = process.env, refres
     } catch (error) {
       throw new RequestError(400, error.message);
     }
-    const generation = { recipient_id: recipient.id, name: recipient.name, issuer: user.email, issued_by: profile.id };
+    const generation = { recipient_id: recipient.id, name: recipient.name, issuer: profile.email, issued_by: profile.id };
     if (action === "save-qrs") {
       const saved = await supabase("/rest/v1/rpc/save_team_qrs", {
-        data: { p_recipient_id: recipient.id, p_issuer: user.email, p_issued_by: profile.id, p_payments: payments },
+        data: { p_recipient_id: recipient.id, p_issuer: profile.email, p_issued_by: profile.id, p_payments: payments },
       });
       if (!saved) throw new RequestError(404, "This recipient is no longer available.");
       return { count: payments.length };
@@ -218,6 +278,7 @@ export default async function handler(request, response) {
     const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (body.action === "logout") writeSessionCookie(response);
     const result = await teamRequest(body.action, body, token, process.env, rememberedToken(request.headers.cookie));
+    if (body.action === "change-password") writeSessionCookie(response);
     if (result && (body.action === "login" || body.action === "restore")) {
       const { refreshToken, ...session } = result;
       writeSessionCookie(response, refreshToken);

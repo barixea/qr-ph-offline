@@ -56,6 +56,7 @@ test("sign-in and every team action require admin membership", async ({ mock }) 
   for (const action of [
     "recipients", "history", "generate", "approve", "disable", "save-qrs", "saved-qrs",
     "open-saved-qr", "update-saved-qr", "delete-saved-qr", "delete-history",
+    "account-settings", "save-account-settings", "change-password",
   ]) {
     await assert.rejects(teamRequest(action, {}, "signed-in", env), { status: 403 });
   }
@@ -145,10 +146,11 @@ test("admins can save and manage a batch independently of history", async ({ moc
           .map(row => Object.fromEntries(select.map(field => [field, row[field]]))));
       }
       case "/rest/v1/team_qr_history":
-        if (method === "DELETE") {
-          history.splice(history.findIndex(row => row.id === id), 1);
-          return empty();
-        }
+        assert.equal(method, "DELETE");
+        history.splice(history.findIndex(row => row.id === id), 1);
+        return empty();
+      case "/rest/v1/team_history_display":
+        assert.equal(method, "GET");
         return Response.json(history);
       default:
         assert.fail("Unexpected request to " + url.pathname);
@@ -189,7 +191,44 @@ test("admins can save and manage a batch independently of history", async ({ moc
   assert.equal(saved.length, 1);
 });
 
-test("stay signed in uses a private rotating cookie and clears it on logout", async context => {
+test("only the signed-in admin can set their nickname and History uses the display view", async ({ mock }) => {
+  const own = { id: recipient.id, email: "one@example.invalid" };
+  const other = { id: "12345678-9012-1234-1234-123456789099", email: "two@example.invalid" };
+  const members = new Map([own, other].map(user => [user.id, { role: "admin", nickname: "", history_nickname_only: false }]));
+  mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json(options.headers.Authorization === "Bearer own" ? own : other);
+    }
+    if (url.pathname === "/rest/v1/team_members") {
+      const id = url.searchParams.get("user_id")?.slice(3);
+      const member = members.get(id);
+      if (options.method === "PATCH") {
+        assert.equal(id, own.id);
+        const body = JSON.parse(options.body);
+        assert.deepEqual(Object.keys(body), ["nickname", "history_nickname_only"]);
+        Object.assign(member, body);
+      }
+      return Response.json([member]);
+    }
+    assert.equal(url.pathname, "/rest/v1/team_history_display");
+    assert.equal(url.searchParams.get("select"), "id,name,amount,issuer,created_at");
+    const member = members.get(own.id);
+    return Response.json([{ name: "Previous generation", issuer: member.history_nickname_only ? member.nickname : own.email }]);
+  });
+
+  const call = (action, body = {}, token = "own") => teamRequest(action, body, token, env);
+  assert.deepEqual(await call("account-settings"), { nickname: "", historyNicknameOnly: false });
+  await assert.rejects(call("save-account-settings", { nickname: "  ", historyNicknameOnly: true }), { status: 400 });
+  assert.deepEqual(await call("save-account-settings", {
+    user_id: other.id, role: "staff", nickname: "  Booth Lead  ", historyNicknameOnly: true,
+  }), { nickname: "Booth Lead", historyNicknameOnly: true });
+  assert.deepEqual(await call("account-settings", {}, "other"), { nickname: "", historyNicknameOnly: false });
+  assert.deepEqual(await call("history", {}, "other"), [{ name: "Previous generation", issuer: "Booth Lead" }]);
+  await call("save-account-settings", { nickname: "Booth Lead", historyNicknameOnly: false });
+  assert.equal((await call("history", {}, "other"))[0].issuer, own.email);
+});
+
+test("password changes verify the current password and clear the remembered cookie on success", async context => {
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   context.after(() => {
@@ -200,11 +239,26 @@ test("stay signed in uses a private rotating cookie and clears it on logout", as
   });
   const profile = { id: recipient.id, email: "admin@example.invalid" };
   let role = "admin";
+  let currentPassword = "local-test-password";
+  let temporarySignOuts = 0;
   context.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.pathname === "/auth/v1/logout") {
       assert.equal(url.searchParams.get("scope"), "local");
-      assert.equal(options.headers.Authorization, "Bearer access");
+      if (options.headers.Authorization === "Bearer verified") temporarySignOuts++;
+      else assert.equal(options.headers.Authorization, "Bearer access");
       return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/auth/v1/user") {
+      if (options.method === "PUT") {
+        assert.equal(options.headers.Authorization, "Bearer verified");
+        assert.equal(options.headers.apikey, "publishable");
+        const body = JSON.parse(options.body);
+        assert.deepEqual(body, { current_password: currentPassword, password: "new-test-password" });
+        currentPassword = body.password;
+      } else {
+        assert.equal(options.headers.Authorization, "Bearer access");
+      }
+      return Response.json(profile);
     }
     if (url.pathname === "/rest/v1/team_members") return Response.json([{ role }]);
     assert.equal(url.pathname, "/auth/v1/token");
@@ -213,7 +267,11 @@ test("stay signed in uses a private rotating cookie and clears it on logout", as
       assert.deepEqual(JSON.parse(options.body), { refresh_token: "original" });
       return Response.json({ user: profile, access_token: "new-access", refresh_token: "rotated" });
     }
-    return Response.json({ user: profile, access_token: "access", refresh_token: "original" });
+    const credentials = JSON.parse(options.body);
+    if (credentials.password !== currentPassword) {
+      return Response.json({ error_code: "invalid_credentials" }, { status: 400 });
+    }
+    return Response.json({ user: profile, access_token: "verified", refresh_token: "original" });
   });
 
   async function request(action, body = {}, headers = {}) {
@@ -234,13 +292,25 @@ test("stay signed in uses a private rotating cookie and clears it on logout", as
   const remembered = await request("login", { ...credentials, staySignedIn: true });
   assert.equal(remembered.headers["Set-Cookie"],
     "__Host-qr-team=original; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Strict");
-  assert.deepEqual(remembered.body, { user: { email: profile.email }, token: "access" });
+  assert.deepEqual(remembered.body, { user: { email: profile.email }, token: "verified" });
   const restored = await request("restore", {}, { cookie: "__Host-qr-team=original" });
   assert.match(restored.headers["Set-Cookie"], /^__Host-qr-team=rotated;/);
   assert.deepEqual(restored.body, { user: { email: profile.email }, token: "new-access" });
 
   const logout = await request("logout", {}, { authorization: "Bearer access" });
   assert.match(logout.headers["Set-Cookie"], /^__Host-qr-team=; Max-Age=0;/);
+  const authorization = { authorization: "Bearer access", cookie: "__Host-qr-team=original" };
+  const incorrect = await request("change-password", { currentPassword: "wrong", newPassword: "new-test-password" }, authorization);
+  assert.equal(incorrect.status, 400);
+  assert.equal(incorrect.body.error, "The current password is incorrect.");
+  assert.equal(incorrect.headers["Set-Cookie"], undefined);
+  const changed = await request("change-password", { currentPassword, newPassword: "new-test-password" }, authorization);
+  assert.equal(changed.status, 200);
+  assert.deepEqual(changed.body, { ok: true });
+  assert.match(changed.headers["Set-Cookie"], /^__Host-qr-team=; Max-Age=0;/);
+  assert.equal(temporarySignOuts, 1);
+  assert.equal((await request("login", credentials)).status, 401);
+  assert.equal((await request("login", { ...credentials, password: currentPassword })).status, 200);
   role = "staff";
   const denied = await request("restore", {}, { cookie: "__Host-qr-team=original" });
   assert.equal(denied.status, 403);
