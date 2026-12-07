@@ -5,14 +5,14 @@ export function paymentAmount(value) {
   return normalizeAmount(value);
 }
 
-export function generateTeamPayment(recipient, amount) {
+export function generateTeamPayment(recipient, amount, { name = "", includeNameInQr = false } = {}) {
   const source = readPayment(recipient.payload);
   const payload = editPayment(source, {
     amount: paymentAmount(amount),
-    name: "",
+    name,
     reference: null,
     keepInitiation: false,
-    cardOnly: true,
+    cardOnly: !includeNameInQr,
   });
   return { payload, network: source.network };
 }

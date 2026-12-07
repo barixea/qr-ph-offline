@@ -43,7 +43,7 @@ test("sign-in and every team action require admin membership", async ({ mock }) 
         return Response.json(active ? [recipient] : []);
       case "/rest/v1/team_qr_history":
         history.push(body);
-        return new Response(null, { status: 204 });
+        return new Response(null, { status: 201 });
       default:
         assert.fail("Unexpected request to " + url.pathname);
     }
@@ -60,21 +60,34 @@ test("sign-in and every team action require admin membership", async ({ mock }) 
   const session = await teamRequest("login", credentials, null, env);
   assert.equal(session.token, "signed-in");
   await assert.rejects(teamRequest("generate", { id: recipient.id, amount: "1.234" }, "signed-in", env), { status: 400 });
+  await assert.rejects(teamRequest("generate", { id: recipient.id, amount: "", name: "a".repeat(61) }, "signed-in", env), { status: 400 });
   const result = await teamRequest("generate", {
-    id: recipient.id, amount: "75.5", payload: fixtures["manual-bank"],
+    id: recipient.id, amount: "75.5", name: "  Event Booth  ", payload: fixtures["manual-bank"],
   }, "signed-in", env);
   const issued = readPayment(result.payload);
   const original = readPayment(recipient.payload);
   assert.equal(issued.fields.get("27"), original.fields.get("27"));
   assert.equal(issued.fields.get("59"), original.fields.get("59"));
   assert.equal(issued.fields.get("54"), "75.50");
+  assert.equal(result.name, "Event Booth");
+  assert.equal(history[0].name, recipient.name);
   assert.equal(history[0].amount, "75.50");
   assert.equal(history[0].issuer, credentials.email);
   assert.equal("payload" in history[0], false);
 
+  const renamed = await teamRequest("generate", {
+    id: recipient.id, amount: "23", name: "Event Booth", includeNameInQr: true,
+  }, "signed-in", env);
+  const renamedQr = readPayment(renamed.payload);
+  assert.equal(renamedQr.fields.get("59"), "Event Booth");
+  assert.equal(renamedQr.fields.get("27"), original.fields.get("27"));
+  await assert.rejects(teamRequest("generate", {
+    id: recipient.id, amount: "23", name: "商店", includeNameInQr: true,
+  }, "signed-in", env), { status: 400 });
+
   await teamRequest("disable", { id: recipient.id }, "signed-in", env);
   await assert.rejects(teamRequest("generate", { id: recipient.id, amount: "" }, "signed-in", env), { status: 404 });
-  assert.equal(history.length, 1);
+  assert.equal(history.length, 2);
   role = null;
   await assert.rejects(teamRequest("recipients", {}, "signed-in", env), { status: 403 });
 });

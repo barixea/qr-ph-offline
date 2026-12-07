@@ -35,7 +35,8 @@ export async function teamRequest(action, body, token, env = process.env) {
       }
       throw new RequestError(502, "The team database is temporarily unavailable.");
     }
-    return response.status === 204 ? null : response.json();
+    const result = await response.text();
+    return result ? JSON.parse(result) : null;
   }
 
   async function admin(profile) {
@@ -66,6 +67,8 @@ export async function teamRequest(action, body, token, env = process.env) {
   }
   if (action === "generate") {
     if (typeof body.id !== "string" || !uuid.test(body.id)) throw new RequestError(400, "Select an approved recipient.");
+    const name = body.name ?? "";
+    if (typeof name !== "string" || name.length > 60) throw new RequestError(400, "Use up to 60 characters for the custom name.");
     let amount;
     try {
       amount = paymentAmount(body.amount);
@@ -74,11 +77,16 @@ export async function teamRequest(action, body, token, env = process.env) {
     }
     const [recipient] = await supabase("/rest/v1/team_recipients?select=id,name,payload&active=eq.true&id=eq." + body.id);
     if (!recipient) throw new RequestError(404, "This recipient is no longer available.");
-    const payment = generateTeamPayment(recipient, amount);
+    let payment;
+    try {
+      payment = generateTeamPayment(recipient, amount, { name, includeNameInQr: body.includeNameInQr === true });
+    } catch (error) {
+      throw new RequestError(400, error.message);
+    }
     await supabase("/rest/v1/team_qr_history", {
       data: { recipient_id: recipient.id, name: recipient.name, amount, issuer: user.email, issued_by: profile.id },
     });
-    return { ...payment, name: recipient.name, amount };
+    return { ...payment, name: name.trim() || recipient.name, amount };
   }
   if (action !== "approve" && action !== "disable") throw new RequestError(400, "Unknown team action.");
   if (action === "disable") {

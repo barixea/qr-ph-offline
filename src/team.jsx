@@ -78,6 +78,8 @@ export function TeamControls({ team, onIssue }) {
   const [recipients, setRecipients] = useState(null);
   const [selected, setSelected] = useState("");
   const [amount, setAmount] = useState("");
+  const [name, setName] = useState("");
+  const [includeNameInQr, setIncludeNameInQr] = useState(false);
   const [payload, setPayload] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -111,7 +113,7 @@ export function TeamControls({ team, onIssue }) {
     <form className="team-form" onSubmit={event => {
       event.preventDefault();
       run(async () => {
-        onIssue(await team.call("generate", { id: selected, amount }));
+        onIssue(await team.call("generate", { id: selected, amount, name, includeNameInQr }));
         setStatus("QR generated.");
       });
     }}>
@@ -122,6 +124,14 @@ export function TeamControls({ team, onIssue }) {
           {recipients?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
+      <TextInput label="Custom name" value={name} onChange={setName}
+        placeholder="Use approved recipient name" width="100%" maxLength={60} />
+      <label className="team-name-option">
+        <input type="checkbox" checked={includeNameInQr} onChange={event => setIncludeNameInQr(event.target.checked)}
+          aria-describedby={includeNameInQr ? "team-name-help" : undefined} />
+        Include custom name in the QR
+      </label>
+      {includeNameInQr && <p className="message" id="team-name-help">The QR name uses up to 25 basic Latin characters.</p>}
       <TextInput label="QR amount (PHP)" value={amount} onChange={setAmount} inputMode="decimal"
         placeholder="Open amount" width="100%" maxLength={13} />
       <Button label="Generate QR" className="small-button" type="submit" isDisabled={!selected} isLoading={busy} />

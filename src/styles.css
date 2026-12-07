@@ -90,6 +90,9 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 .team-form > * { min-width: 0; }
 .team-form h2 { font: 400 1.35rem var(--heading-font); color: var(--champagne); }
 .team-form .message:not(:empty) { margin-top: 0; }
+.team-name-option { display: flex; align-items: center; gap: .5rem; min-height: 2rem; }
+.team-name-option input { accent-color: var(--champagne); }
+.app .team-name-option input[type="checkbox"]:focus-visible { outline: 2px solid var(--champagne); outline-offset: 2px; }
 .team-preview .team-form.payment-details { margin-top: 0; }
 .team-preview .card-stage { margin-block-start: 1rem; }
 .team-preview .qr-options label.team-form { display: grid; }
