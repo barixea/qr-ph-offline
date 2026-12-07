@@ -317,7 +317,6 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
   box-shadow: inset 0 1px 1px #000, inset 0 0 18px #0007;
 }
 .stand-brand { width: 79px; height: auto; }
-.stand-cube { width: 48px; height: 48px; }
 .qr-theme-picker { width: min(100%, 16rem); margin: 0 auto .75rem; }
 .stand-face[data-light-theme] {
   --ink: #171717;

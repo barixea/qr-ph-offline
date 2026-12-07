@@ -10,7 +10,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } from "./history.js";
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
-import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, prepareQr } from "./qr.js";
+import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, loadQrArtwork, prepareQr } from "./qr.js";
 import { QrImage } from "./qr-image.jsx";
 import { TeamAccountSettings } from "./team-account.jsx";
 import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
@@ -29,9 +29,9 @@ const qrPalettes = [
 const paletteColors = Object.fromEntries(qrPalettes.map(([label, ink]) => [
   label, label === "Classic" ? classicQrColors : { ink, paper: cardBackground },
 ]));
-const teamThemes = [["QR Ph White", "#ffffff"], ["Philippine Cube", "#18468e"]];
+const teamThemes = [["QR Ph White", "#ffffff"], ["PH-Corner", "#18468e"]];
 paletteColors["QR Ph White"] = { ...classicQrColors, cardLight: true, centerMark: true };
-paletteColors["Philippine Cube"] = { ...classicQrColors, cardLight: true, cube: true };
+paletteColors["PH-Corner"] = { ...classicQrColors, cardLight: true, artwork: philippineCube };
 const emptyFields = { name: "", amount: "", reference: null, note: "" };
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 const historyDate = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short" });
@@ -535,8 +535,11 @@ function App({ team }) {
       const saved = exportSource?.id && await team.call("open-saved-qr", { id: exportSource.id });
       if (!isCurrent()) return;
       const target = saved ? teamCard(saved) : exportPayment;
-      const image = asCard ? await drawCard(target, qrColors, qrColors.cube ? philippineCube : qrPhLogo) : document.createElement("canvas");
-      if (!asCard) drawQr(image, target.matrix, 800, qrColors);
+      const image = asCard ? await drawCard(target, qrColors, qrPhLogo) : document.createElement("canvas");
+      if (!asCard) {
+        const artwork = qrColors.artwork ? await loadQrArtwork(qrColors.artwork) : null;
+        drawQr(image, target.matrix, 800, qrColors, artwork);
+      }
       const filename = asCard ? "payment-card" : "payment-qr";
       const name = target.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
       const amount = (saved || exportSource)?.amount;
@@ -608,8 +611,7 @@ function App({ team }) {
                       onEnded={() => setMotionRun(0)} onError={() => setMotionRun(0)} />}
                   <div className="curtain-stage" id="curtain-stage" data-open={curtainsOpen} ref={curtainStage}>
                     <div className="stand-face" data-light-theme={qrColors.cardLight || undefined} inert={!curtainsOpen}>
-                      <img className={qrColors.cube ? "brand stand-cube" : "brand stand-brand"}
-                        src={qrColors.cube ? philippineCube : qrPhLogo} alt="" />
+                      <img className="brand stand-brand" src={qrPhLogo} alt="" />
                       <div className="stand-body">
                         {payment ? (
                           <div id="payment-card" className="payment-card">

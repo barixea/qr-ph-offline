@@ -3,8 +3,18 @@ import { textEncoder } from "./payment.js";
 export const cardBackground = "#181513";
 export const classicQrColors = { ink: "#000000", paper: "#ffffff" };
 const cardGold = "#edc9a2";
+const artworkCache = new Map();
 
-export function drawQr(canvas, matrix, maxSize, colors = classicQrColors) {
+export function loadQrArtwork(source) {
+  if (!artworkCache.has(source)) {
+    const image = new Image();
+    image.src = source;
+    artworkCache.set(source, image.decode().then(() => image, () => null));
+  }
+  return artworkCache.get(source);
+}
+
+export function drawQr(canvas, matrix, maxSize, colors = classicQrColors, artwork) {
   const { ink, paper, centerMark } = colors;
   const size = matrix.getModuleCount();
   const unit = Math.floor(maxSize / (size + 8));
@@ -18,7 +28,24 @@ export function drawQr(canvas, matrix, maxSize, colors = classicQrColors) {
       if (matrix.isDark(row, column)) context.fillRect((column + 4) * unit, (row + 4) * unit, unit, unit);
     }
   }
-  if (centerMark) {
+  if (artwork) {
+    const payload = decode(canvas)?.data;
+    if (!payload) return;
+    try {
+      const resilient = encodeQr(payload, "H");
+      drawQr(canvas, resilient, maxSize, classicQrColors);
+      const side = Math.floor(canvas.width * .16);
+      const offset = Math.round((canvas.width - side) / 2);
+      const inset = Math.max(2, Math.round(side * .06));
+      context.fillStyle = "#ffffff";
+      context.fillRect(offset, offset, side, side);
+      context.drawImage(artwork, offset + inset, offset + inset, side - 2 * inset, side - 2 * inset);
+      if (decode(canvas)?.data === payload) return;
+    } catch {
+      // Long payloads may not fit at the higher correction level.
+    }
+    drawQr(canvas, matrix, maxSize, classicQrColors);
+  } else if (centerMark) {
     const original = decode(canvas)?.data;
     if (!original) return;
     const side = unit * Math.max(3, Math.floor(size / 7));
@@ -58,10 +85,10 @@ function decode(canvas) {
   return globalThis.jsQR(pixels.data, width, height, { inversionAttempts: "attemptBoth" });
 }
 
-export function encodeQr(payload) {
+export function encodeQr(payload, correction = "M") {
   const encoder = globalThis.qrcode;
   encoder.stringToBytes = (text) => textEncoder.encode(text);
-  const matrix = encoder(0, "M");
+  const matrix = encoder(0, correction);
   matrix.addData(payload, "Byte");
   matrix.make();
   return matrix;
@@ -142,7 +169,8 @@ export async function drawCard({ matrix, name, network, amount, reference, note 
   const image = document.createElement("canvas");
   const logo = new Image();
   logo.src = logoSource;
-  drawQr(image, matrix, 410, qrColors);
+  const artwork = qrColors.artwork ? await loadQrArtwork(qrColors.artwork) : null;
+  drawQr(image, matrix, 410, qrColors, artwork);
   const context = card.getContext("2d");
   const width = 560;
   const headline = '500 28px "DM Sans", system-ui';
@@ -171,7 +199,7 @@ export async function drawCard({ matrix, name, network, amount, reference, note 
   context.strokeRect(18.5, 18.5, width - 37, card.height - 37);
   const logoHeight = qrColors.cardLight ? 36 : 28;
   const logoWidth = logoHeight * logo.naturalWidth / logo.naturalHeight;
-  if (qrColors.cardLight && !qrColors.cube) context.filter = "brightness(.24)";
+  if (qrColors.cardLight) context.filter = "brightness(.24)";
   context.drawImage(logo, (width - logoWidth) / 2, qrColors.cardLight ? 33 : 38, logoWidth, logoHeight);
   context.filter = "none";
   context.textAlign = "center";
