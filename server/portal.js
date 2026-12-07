@@ -52,14 +52,13 @@ export async function portalAction(db, userId, action, body, audit) {
   const ownership = { user_id: "eq." + userId };
   if (action === "portal-status") {
     const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    const [accounts, generated, [approved]] = await Promise.all([
-      db(search(recipients, { ...ownership, select: "id,name,status,created_at", order: "created_at.desc,id.desc", limit: 1 })),
+    const [generated, [approved]] = await Promise.all([
       db(search(activity, { ...ownership, select: "id", event: "eq.generate", created_at: "gte." + today + "T00:00:00+08:00", limit: 20 })),
       db(search(recipients, { ...ownership, status: "eq.approved", select: "id,name" })),
     ]);
-    return { approved: approved ?? null, latest: accounts[0] ?? null, remaining: 20 - generated.length };
+    return { approved: approved ?? null, remaining: 20 - generated.length };
   }
-  if (action === "portal-submit-recipient") {
+  if (action === "portal-save-recipient" || action === "portal-submit-recipient") {
     if (typeof body.payload !== "string") throw new RequestError(400, "Upload or paste the receiving QR.");
     let source;
     try {
@@ -67,8 +66,9 @@ export async function portalAction(db, userId, action, body, audit) {
     } catch (error) {
       throw new RequestError(400, error.message);
     }
-    await db(recipients, { data: { user_id: userId, name: source.name, payload: source.payload } });
-    return { ok: true };
+    const id = await rpc(db, "save_recipient", { p_user: userId, p_name: source.name, p_payload: source.payload });
+    if (!id) throw new RequestError(403, "Your user portal access has been suspended.");
+    return { id, name: source.name };
   }
   if (action === "portal-generate") {
     const id = requireId(body.id);
@@ -77,7 +77,7 @@ export async function portalAction(db, userId, action, body, audit) {
       throw new RequestError(400, "Enter a display name of up to 60 characters.");
     }
     const [recipient] = await db(search(recipients, { ...ownership, id: "eq." + id, status: "eq.approved", select: "id,name,payload" }));
-    if (!recipient) throw new RequestError(404, "An approved receiving account is required.");
+    if (!recipient) throw new RequestError(404, "Choose your active receiving account.");
     let amount, payment;
     try {
       amount = paymentAmount(body.amount);
@@ -92,7 +92,7 @@ export async function portalAction(db, userId, action, body, audit) {
     });
     if (result.error === "limit") throw new RequestError(429, "You have used today's 20 QRs. Your limit resets at midnight Philippine time.");
     if (result.error === "access") throw new RequestError(403, "Your user portal access has been suspended.");
-    if (!result.id) throw new RequestError(404, "An approved receiving account is required.");
+    if (!result.id) throw new RequestError(404, "Your receiving account changed. Refresh and try again.");
     return { ...payment, id: result.id, name, amount, remaining: result.remaining };
   }
   if (action === "saved-qrs" || action === "open-saved-qr") {
@@ -119,19 +119,20 @@ export async function portalAction(db, userId, action, body, audit) {
 }
 
 export async function portalAdminAction(db, action, body) {
-  if (action === "portal-admin-overview") {
+  if (action === "portal-admin-accounts" || action === "portal-admin-overview") {
+    const legacy = action === "portal-admin-overview";
     const [accounts, requests, events] = await Promise.all([
       db(search(members, { select: "user_id,email,active", order: "email.asc", limit: 100 })),
       db(search(recipients, {
-        select: "id,user_id,name,status,created_at,portal_members(email)", status: "in.(pending,approved)",
+        select: "id,user_id,name,status,created_at,portal_members(email)", status: legacy ? "in.(pending,approved)" : "eq.approved",
         order: "created_at.desc", limit: 100,
       })),
-      db(search(activity, {
-        select: "id,email,event,ip,device,recipient_id,recipient_name,name,amount,fingerprint,created_at",
-        order: "created_at.desc,id.desc", limit: 100,
-      })),
+      legacy ? adminHistory(db) : null,
     ]);
-    return { accounts, requests, events };
+    return legacy ? { accounts, requests, events } : { accounts, requests };
+  }
+  if (action === "portal-admin-history") {
+    return adminHistory(db);
   }
   if (action === "portal-admin-access") {
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -152,9 +153,19 @@ export async function portalAdminAction(db, action, body) {
   }
   if (action === "portal-admin-receiving-qr" || action === "portal-admin-generated-qr") {
     const path = action === "portal-admin-receiving-qr" ? recipients : activity;
-    const [qr] = await db(search(path, { select: "name,payload", id: "eq." + requireId(body.id) }));
+    const [qr] = await db(search(path, {
+      select: "name,payload", id: "eq." + requireId(body.id),
+      ...(path === activity ? { event: "eq.generate" } : {}),
+    }));
     if (!qr?.payload) throw new RequestError(404, "This QR is unavailable.");
     return qr;
   }
   throw new RequestError(400, "Unknown portal management action.");
+}
+
+function adminHistory(db) {
+  return db(search(activity, {
+    select: "id,email,event,ip,device,recipient_id,recipient_name,name,amount,fingerprint,created_at",
+    order: "created_at.desc,id.desc", limit: 100,
+  }));
 }

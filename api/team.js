@@ -57,9 +57,6 @@ export async function teamRequest(action, body, token, env = process.env, refres
     });
     if (!response.ok) {
       if (response.status === 429) throw new RequestError(429, "Too many requests. Try again in a moment.");
-      if (response.status === 409 && action === "portal-submit-recipient") {
-        throw new RequestError(409, "You already have a receiving QR awaiting review.");
-      }
       if (changingPassword) {
         const error = await response.json().catch(() => null);
         const message = passwordErrors.get(error?.error_code);

@@ -13,7 +13,7 @@ import { createReceivingPayment, editPayment, normalizeAmount, readPayment } fro
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, loadQrArtwork, prepareQr } from "./qr.js";
 import { QrImage } from "./qr-image.jsx";
 import { TeamAccountSettings } from "./team-account.jsx";
-import { PortalAdmin } from "./portal-admin.jsx";
+import { PortalAdmin, PortalHistory } from "./portal-admin.jsx";
 import { PortalControls } from "./portal-controls.jsx";
 import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
@@ -748,9 +748,13 @@ function App({ team }) {
             </div>
           </section>
 
-          {!team?.portal && <section className="panel history" id="history-panel" aria-labelledby="history-heading" hidden={activePanel !== "history"}>
+          {!team?.portal && <section className={team ? "panel history team-history-panel" : "panel history"}
+            id="history-panel" aria-labelledby="history-heading" hidden={activePanel !== "history"}>
             <h2 className="panel-title" id="history-heading" tabIndex={-1}>QR History</h2>
-            {team ? (activePanel === "history" && <TeamHistory team={team} formatAmount={formatAmount} historyDate={historyDate} />) : <>
+            {team ? (activePanel === "history" && <>
+              <PortalHistory team={team} formatAmount={formatAmount} historyDate={historyDate} />
+              <TeamHistory team={team} formatAmount={formatAmount} historyDate={historyDate} />
+            </>) : <>
             <p className="message">Generated QRs on this device</p>
             {historyEntries?.length > 0 && <ul className="history-list" aria-label="Saved payment QRs">
               {historyEntries.slice(0, historyLimit).map(entry => (
@@ -785,7 +789,7 @@ function App({ team }) {
             <h2 className="panel-title" id="account-heading" tabIndex={-1}>Account settings</h2>
             {activePanel === "account" && <>
               <TeamAccountSettings team={team} />
-              <PortalAdmin team={team} formatAmount={formatAmount} historyDate={historyDate} />
+              <PortalAdmin team={team} />
             </>}
           </section>}
         </main>

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { Table } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { QrImage } from "./qr-image.jsx";
 import { prepareQr } from "./qr.js";
 
-function PortalManagement({ team, formatAmount, historyDate }) {
+function PortalManagement({ team }) {
   const [overview, setOverview] = useState(null);
   const [email, setEmail] = useState("");
   const [preview, setPreview] = useState(null);
@@ -14,7 +16,7 @@ function PortalManagement({ team, formatAmount, historyDate }) {
 
   useEffect(() => {
     let current = true;
-    team.call("portal-admin-overview").then(result => {
+    team.call("portal-admin-accounts").then(result => {
       if (current) setOverview(result);
     }).catch(error => {
       if (current) setError(error.message);
@@ -40,13 +42,13 @@ function PortalManagement({ team, formatAmount, historyDate }) {
     return run(async () => {
       await team.call(action, body);
       setStatus(message);
-      setOverview(await team.call("portal-admin-overview"));
+      setOverview(await team.call("portal-admin-accounts"));
     });
   }
 
-  function show(action, id) {
+  function show(id) {
     return run(async () => {
-      const qr = await team.call(action, { id });
+      const qr = await team.call("portal-admin-receiving-qr", { id });
       const next = { name: qr.name, matrix: prepareQr(qr.payload) };
       setPreview(next);
     });
@@ -63,12 +65,12 @@ function PortalManagement({ team, formatAmount, historyDate }) {
         isDisabled={!overview || !email.trim()} />
     </form>
     <Button label="Refresh portal records" className="small-button" isDisabled={busy}
-      onClick={() => run(async () => setOverview(await team.call("portal-admin-overview")))} />
+      onClick={() => run(async () => setOverview(await team.call("portal-admin-accounts")))} />
     <p className="message" role="status">{status || (!overview && !error ? "Loading portal records…" : "")}</p>
     <p className="message error" role="alert">{error}</p>
-    {preview && <section className="team-form portal-review-preview" aria-label="QR under review">
+    {preview && <section className="team-form portal-review-preview" aria-label="Receiving QR preview">
       <strong>{preview.name}</strong>
-      <QrImage matrix={preview.matrix} label="QR under review" size={800} />
+      <QrImage matrix={preview.matrix} label="Receiving QR" size={800} />
       <Button label="Close preview" className="small-button" onClick={() => setPreview(null)} />
     </section>}
     {overview && <>
@@ -86,55 +88,102 @@ function PortalManagement({ team, formatAmount, historyDate }) {
       </details>
       <details>
         <summary>Receiving accounts</summary>
-        <p className="message">Verify ownership of the receiving account before approving it. Approving a replacement revokes the previous account.</p>
         <ul className="history-list">
           {overview.requests.map(request => <li key={request.id} className="team-history-row">
             <div className="history-detail">
-              <strong>{request.name} · {request.status}</strong>
+              <strong>{request.name}</strong>
               <small>{request.portal_members?.email}</small>
             </div>
             <div className="team-row-actions">
               <Button label="Preview receiving QR" className="small-button" isDisabled={busy}
-                onClick={() => show("portal-admin-receiving-qr", request.id)} />
-              {(request.status === "pending" ? [["Approve", "approved"], ["Reject", "rejected"]]
-                : [["Revoke", "revoked"]]).map(([label, decision]) => <Button key={decision}
-                  label={label} className="small-button" isDisabled={busy}
-                  onClick={() => change("portal-admin-review", { id: request.id, decision }, "Receiving account " + decision + ".")} />)}
+                onClick={() => show(request.id)} />
+              <Button label="Revoke" className="small-button" isDisabled={busy}
+                onClick={() => change("portal-admin-review", { id: request.id, decision: "revoked" }, "Receiving account revoked.")} />
             </div>
           </li>)}
         </ul>
-        {!overview.requests.length && <p className="message">No receiving accounts to review.</p>}
-      </details>
-      <details>
-        <summary>Audit log</summary>
-        <p className="message">Latest 100 sign-ins and QR generations. Device details are reported by the browser.</p>
-        <ul className="history-list" aria-label="Portal audit records">
-          {overview.events.map(event => <li key={event.id} className="team-history-row">
-            <div className="history-detail">
-              <strong>{event.email} · {event.event === "login" ? "Sign-in" : "Generated QR"}</strong>
-              <time dateTime={event.created_at}>{historyDate.format(new Date(event.created_at))}</time>
-              <small>IP {event.ip || "Unavailable"}</small>
-              <small>{event.device || "Device details unavailable"}</small>
-              {event.event === "generate" && <>
-                <strong>{event.name} · {formatAmount(event.amount)}</strong>
-                <small>Receiving account {event.recipient_name} · {event.recipient_id}</small>
-                <small>QR fingerprint {event.fingerprint}</small>
-              </>}
-            </div>
-            {event.event === "generate" && <Button label="Preview generated QR" className="small-button" isDisabled={busy}
-              onClick={() => show("portal-admin-generated-qr", event.id)} />}
-          </li>)}
-        </ul>
-        {!overview.events.length && <p className="message">No portal activity.</p>}
+        {!overview.requests.length && <p className="message">No active receiving accounts.</p>}
       </details>
     </>}
   </div>;
 }
 
-export function PortalAdmin({ team, formatAmount, historyDate }) {
+export function PortalAdmin({ team }) {
   const [open, setOpen] = useState(false);
   return <details className="payment-details portal-admin" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>User portal management</summary>
-    {open && <PortalManagement team={team} formatAmount={formatAmount} historyDate={historyDate} />}
+    {open && <PortalManagement team={team} />}
   </details>;
+}
+
+export function PortalHistory({ team, formatAmount, historyDate }) {
+  const [events, setEvents] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [previewing, setPreviewing] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    team.call("portal-admin-history").then(result => {
+      if (current) setEvents(result);
+    }).catch(error => {
+      if (current) setError(error.message);
+    });
+    return () => { current = false; };
+  }, [team]);
+
+  async function show(event) {
+    if (previewing) return;
+    setPreviewing(event.id);
+    setError("");
+    try {
+      const qr = await team.call("portal-admin-generated-qr", { id: event.id });
+      setPreview({ name: qr.name, matrix: prepareQr(qr.payload) });
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setPreviewing(null);
+    }
+  }
+
+  const columns = [
+    { key: "created_at", header: "Date and time", width: 145, renderCell: event =>
+      <time dateTime={event.created_at}>{historyDate.format(new Date(event.created_at))}</time> },
+    { key: "event", header: "Event", width: 110, renderCell: event =>
+      event.event === "login" ? "Sign-in" : "Generated QR" },
+    { key: "email", header: "Portal user", width: 180 },
+    { key: "ip", header: "IP address", width: 140, renderCell: event => event.ip || "Unavailable" },
+    { key: "device", header: "Device", width: 220, renderCell: event => event.device || "Unavailable" },
+    { key: "recipient_name", header: "Receiving account", width: 170, renderCell: event => event.recipient_id ?
+      <section className="portal-audit-detail"><strong>{event.recipient_name}</strong><small>{event.recipient_id}</small></section> : "—" },
+    { key: "name", header: "QR name", width: 145, renderCell: event => event.name || "—" },
+    { key: "amount", header: "Amount", width: 115, renderCell: event =>
+      event.event === "generate" ? formatAmount(event.amount) : "—" },
+    { key: "fingerprint", header: "QR fingerprint", width: 170, renderCell: event => event.fingerprint || "—" },
+    { key: "id", header: "QR", width: 105, renderCell: event => event.event === "generate" ?
+      <Button label={"Preview QR for " + event.name} className="small-button"
+        isLoading={previewing === event.id} isDisabled={previewing !== null && previewing !== event.id}
+        onClick={() => show(event)}>Preview</Button> : "—" },
+  ];
+
+  return <section className="payment-details team-form portal-audit" aria-labelledby="portal-audit-heading">
+    <h3 id="portal-audit-heading">Portal activity</h3>
+    <p className="message">Latest 100 portal sign-ins and QR generations. Device details are reported by the browser.</p>
+    {events?.length > 0 && <div className="portal-audit-scroll" role="region" tabIndex={0} aria-label="Portal activity table">
+      <div className="portal-audit-table">
+        <Table data={events} columns={columns} idKey="id" density="compact" verticalAlign="top" />
+      </div>
+    </div>}
+    <p className="message" role="status">{events === null && !error ? "Loading portal activity…" :
+      events?.length === 0 ? "No portal activity." : ""}</p>
+    <p className="message error" role="alert">{error}</p>
+    <Dialog aria-label="Generated QR preview" className="qr-dialog" isOpen={preview !== null}
+      onOpenChange={open => { if (!open) setPreview(null); }} width="min(calc(100% - 24px), 400px)">
+      {preview && <section className="team-form portal-review-preview">
+        <strong>{preview.name}</strong>
+        <QrImage matrix={preview.matrix} label="Generated QR code" size={800} />
+        <Button label="Close preview" className="small-button" onClick={() => setPreview(null)} />
+      </section>}
+    </Dialog>
+  </section>;
 }
