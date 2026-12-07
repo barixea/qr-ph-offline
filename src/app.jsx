@@ -11,6 +11,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } from "./history.js";
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, prepareQr } from "./qr.js";
+import { QrImage } from "./qr-image.jsx";
 import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
 import "./styles.css";
@@ -47,6 +48,16 @@ const icons = {
 
 function formatAmount(amount) {
   return amount ? peso.format(Number(amount)) : "Open amount";
+}
+
+function teamCard(result) {
+  return {
+    matrix: result.matrix ?? prepareQr(result.payload),
+    name: result.name,
+    network: result.network,
+    amount: formatAmount(result.amount),
+    hasAmount: !!result.amount,
+  };
 }
 
 function BookmarkIcon(props) {
@@ -131,14 +142,6 @@ function QuickAmounts({ amount, onChoose }) {
       ))}
     </div>
   </fieldset>;
-}
-
-function QrImage({ matrix, id, label, size, colors }) {
-  const paintRef = useRef(null);
-  useLayoutEffect(() => {
-    drawQr(paintRef.current, matrix, size, colors);
-  }, [matrix, size, colors]);
-  return <canvas id={id} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : "true"} ref={paintRef} />;
 }
 
 function QrColorSelector({ matrix, palette, onChange }) {
@@ -275,6 +278,8 @@ function App({ team }) {
   const [historyLimit, setHistoryLimit] = useState(25);
   const [historyEntry, setHistoryEntry] = useState(null);
   const [teamPayment, setTeamPayment] = useState(null);
+  const [savedExport, setSavedExport] = useState(null);
+  const [exportPickerOpen, setExportPickerOpen] = useState(false);
   const [motionRun, setMotionRun] = useState(0);
 
   const curtainStage = useRef(null);
@@ -311,15 +316,17 @@ function App({ team }) {
   }, [team, teamPayment, source, amountInputValue, name, reference, keepInitiation, labelsOnCardOnly]);
   const cardReference = (reference ?? "").trim();
   const cardName = teamPayment?.name ?? (name.trim() || "QR Ph payment");
-  const payment = request.matrix ? {
+  const payment = teamPayment ? teamCard(teamPayment) : request.matrix ? {
     matrix: request.matrix,
     name: cardName,
-    network: teamPayment?.network ?? source.network,
+    network: source.network,
     amount: formatAmount(request.amount),
     hasAmount: !!request.amount,
     reference: cardReference ? "Reference " + cardReference : "",
     note: fields.note.trim(),
   } : null;
+  const exportSource = savedExport ?? teamPayment;
+  const exportPayment = savedExport ? teamCard(savedExport) : payment;
   const savedPayment = useMemo(() => historyEntry && ({
     matrix: unpackMatrix(historyEntry),
     name: historyEntry.name,
@@ -510,13 +517,22 @@ function App({ team }) {
   async function saveImage(asCard) {
     flushHistory();
     const current = ++exportId.current;
+    const isCurrent = () => current === exportId.current;
+    setExportStatus("");
     try {
-      const image = asCard ? await drawCard(payment, qrColors, qrPhLogo) : document.createElement("canvas");
-      if (!asCard) drawQr(image, payment.matrix, 800, qrColors);
-      await downloadPng(image, asCard ? "payment-card.png" : "payment-qr.png");
-      if (current === exportId.current) setExportStatus("PNG download started.");
-    } catch {
-      if (current === exportId.current) setExportStatus("The image could not be exported.");
+      const saved = exportSource?.id && await team.call("open-saved-qr", { id: exportSource.id });
+      if (!isCurrent()) return;
+      const target = saved ? teamCard(saved) : exportPayment;
+      const image = asCard ? await drawCard(target, qrColors, qrPhLogo) : document.createElement("canvas");
+      if (!asCard) drawQr(image, target.matrix, 800, qrColors);
+      const filename = asCard ? "payment-card" : "payment-qr";
+      const name = target.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
+      const amount = (saved || exportSource)?.amount;
+      const suffix = team ? ` - ${name}${amount ? " - PHP " + amount : ""}` : "";
+      await downloadPng(image, filename + suffix + ".png", isCurrent);
+      if (isCurrent()) setExportStatus("PNG download started.");
+    } catch (error) {
+      if (isCurrent()) setExportStatus(error.status === 404 ? error.message : "The image could not be exported.");
     }
   }
 
@@ -533,9 +549,18 @@ function App({ team }) {
   function showTeamPayment(result) {
     const matrix = prepareQr(result.payload);
     clearExportStatus();
+    setSavedExport(null);
     setTeamPayment({ ...result, matrix });
     setCurtainsOpen(true);
     playReadyMotion();
+  }
+
+  function chooseSavedExport(result) {
+    const matrix = prepareQr(result.payload);
+    clearExportStatus();
+    setSavedExport({ ...result, matrix });
+    setExportPickerOpen(false);
+    if (activePanel !== "export") navigate("export");
   }
 
   function playReadyMotion() {
@@ -661,24 +686,33 @@ function App({ team }) {
 
           <section className="panel" id="export-panel" aria-labelledby="export-heading" hidden={activePanel !== "export"}>
             <h2 className="panel-title" id="export-heading" tabIndex={-1}>Export</h2>
+            {team && <div className="team-export-actions">
+              <Button label="Choose saved QR" className="small-button"
+                onClick={() => { clearExportStatus(); setExportPickerOpen(true); }} />
+              {savedExport && teamPayment && <Button label="Use current QR" className="small-button"
+                onClick={() => { clearExportStatus(); setSavedExport(null); }} />}
+            </div>}
             <div className="export-layout">
-              {activePanel === "export" && <QrColorSelector matrix={payment?.matrix} palette={qrPalette}
+              {activePanel === "export" && <QrColorSelector matrix={exportPayment?.matrix} palette={qrPalette}
                 onChange={label => { setQrPalette(label); clearExportStatus(); }} />}
               <div className="export-files">
-                <div className="amount-row"><span>Amount</span><strong>{payment?.amount ?? "—"}</strong></div>
+                {team && exportPayment && <div className="team-export-name">
+                  <span>{exportSource?.id ? "Saved QR" : "Current QR"}</span><strong>{exportPayment.name}</strong>
+                </div>}
+                <div className="amount-row"><span>Amount</span><strong>{exportPayment?.amount ?? "—"}</strong></div>
                 <Button id="save-qr" label="Download QR" className="export-option"
-                  isDisabled={!payment} onClick={() => saveImage(false)}>
+                  isDisabled={!exportPayment} onClick={() => saveImage(false)}>
                   <span className="export-option-content">
                     <Icon name="qr" /><span>Download QR</span><Icon name="download" />
                   </span>
                 </Button>
                 <Button id="save-card" label="Download card" className="export-option"
-                  isDisabled={!payment} onClick={() => saveImage(true)}>
+                  isDisabled={!exportPayment} onClick={() => saveImage(true)}>
                   <span className="export-option-content">
                     <Icon name="card" /><span>Download card</span><Icon name="download" />
                   </span>
                 </Button>
-                {!source && !teamPayment && <Button className="small-button" label="Go to Payment Card"
+                {!source && !exportPayment && <Button className="small-button" label="Go to Payment Card"
                   onClick={() => navigate("preview")} />}
                 {!payment && source && <Button className="small-button" label="Review payment details"
                   onClick={() => navigate("preview")} />}
@@ -706,14 +740,19 @@ function App({ team }) {
             </>}
           </section>
 
-          {team && <section className="panel history" id="saved-panel" aria-labelledby="saved-heading" hidden={activePanel !== "saved"}>
+          {team && <section className="panel" id="saved-panel" aria-labelledby="saved-heading" hidden={activePanel !== "saved"}>
             <h2 className="panel-title" id="saved-heading" tabIndex={-1}>Saved QRs</h2>
             {activePanel === "saved" && <TeamSavedQrs team={team} formatAmount={formatAmount} historyDate={historyDate}
               onOpen={result => {
                 navigate("preview");
                 showTeamPayment(result);
               }}
-              onUnavailable={id => setTeamPayment(payment => payment?.id === id ? null : payment)} />}
+              onExport={chooseSavedExport}
+              onUnavailable={id => {
+                clearExportStatus();
+                setTeamPayment(payment => payment?.id === id ? null : payment);
+                setSavedExport(payment => payment?.id === id ? null : payment);
+              }} />}
           </section>}
         </main>
         <nav className="app-nav" aria-label="Payment workflow">
@@ -727,6 +766,17 @@ function App({ team }) {
             </Button>
           ))}
         </nav>
+        {team && <Dialog aria-label="Choose saved QR" className="qr-dialog" isOpen={exportPickerOpen}
+          onOpenChange={setExportPickerOpen} onKeyDown={keepDialogFocus}
+          width={700} maxHeight="calc(100dvh - 32px)" padding={0}>
+          {exportPickerOpen && <div className="import-content">
+            <DialogHeader title="Choose saved QR" endContent={
+              <IconButton label="Close" variant="ghost" icon={<AstryxIcon icon="close" />}
+                onClick={() => setExportPickerOpen(false)} />
+            } />
+            <TeamSavedQrs team={team} formatAmount={formatAmount} historyDate={historyDate} onExport={chooseSavedExport} />
+          </div>}
+        </Dialog>}
         <Dialog id="qr-import-dialog" aria-label="Import QR" className="qr-dialog import-dialog" isOpen={importOpen}
           onOpenChange={changeImportOpen} onKeyDown={keepDialogFocus}
           width={440} maxHeight="calc(100dvh - 32px)" padding={0}>

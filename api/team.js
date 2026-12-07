@@ -4,7 +4,7 @@ import { generateTeamPayment, paymentAmount } from "../src/team-payment.js";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fields = "id,name,active";
 const historyFields = "id,name,amount,issuer,created_at";
-const savedFields = "id,name,amount,active,created_at";
+const savedFields = "id,name,amount,active,created_at,payload";
 const savedPageSize = 25;
 const savedTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
 const sessionCookie = "__Host-qr-team";
@@ -25,6 +25,10 @@ class RequestError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function savedPreview({ payload, ...entry }) {
+  return entry.active ? { ...entry, payload } : entry;
 }
 
 export async function teamRequest(action, body, token, env = process.env, refreshToken) {
@@ -115,7 +119,7 @@ export async function teamRequest(action, body, token, env = process.env, refres
       query.set("or", `(created_at.lt.${date},and(created_at.eq.${date},id.lt.${id}))`);
     }
     const rows = await supabase("/rest/v1/team_saved_qrs?" + query);
-    return { entries: rows.slice(0, savedPageSize), more: rows.length > savedPageSize };
+    return { entries: rows.slice(0, savedPageSize).map(savedPreview), more: rows.length > savedPageSize };
   }
   if (["open-saved-qr", "update-saved-qr", "delete-saved-qr", "delete-history"].includes(action)) {
     if (typeof body.id !== "string" || !uuid.test(body.id)) throw new RequestError(400, "Select a QR.");
@@ -139,7 +143,7 @@ export async function teamRequest(action, body, token, env = process.env, refres
       method: "PATCH", data: { active: body.active }, prefer: "return=representation",
     });
     if (!updated) throw new RequestError(404, "This saved QR has been deleted.");
-    return updated;
+    return savedPreview(updated);
   }
   if (action === "generate" || action === "save-qrs") {
     if (typeof body.id !== "string" || !uuid.test(body.id)) throw new RequestError(400, "Select an approved recipient.");

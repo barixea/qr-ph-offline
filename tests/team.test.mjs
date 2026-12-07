@@ -164,16 +164,19 @@ test("admins can save and manage a batch independently of history", async ({ moc
   }, "first"), { count: 2 });
   const { entries } = await call("saved-qrs");
   assert.deepEqual(entries.map(entry => entry.amount), ["23.00", "75.50"]);
-  assert.equal("payload" in entries[0], false);
+  assert.equal(readPayment(entries[0].payload).fields.get("54"), "23.00");
   assert.deepEqual(await call("saved-qrs", { before: entries[0] }), { entries: [], more: false });
 
   const id = entries[0].id;
   const opened = await call("open-saved-qr", { id });
   assert.equal(readPayment(opened.payload).fields.get("59"), "Pop-up Shop");
   assert.equal(readPayment(opened.payload).fields.get("54"), "23.00");
-  await call("update-saved-qr", { id, active: false });
+  const disabled = await call("update-saved-qr", { id, active: false });
+  assert.equal("payload" in disabled, false);
+  assert.equal("payload" in (await call("saved-qrs")).entries[0], false);
   await assert.rejects(call("open-saved-qr", { id }), { status: 404 });
-  await call("update-saved-qr", { id, active: true });
+  const enabled = await call("update-saved-qr", { id, active: true });
+  assert.equal(enabled.payload, opened.payload);
   await call("delete-history", { id: history[0].id });
   assert.equal((await call("open-saved-qr", { id })).payload, opened.payload);
   await call("delete-saved-qr", { id: entries[1].id });

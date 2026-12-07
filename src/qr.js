@@ -25,7 +25,7 @@ function decode(canvas) {
   return globalThis.jsQR(pixels.data, width, height, { inversionAttempts: "attemptBoth" });
 }
 
-function encodeQr(payload) {
+export function encodeQr(payload) {
   const encoder = globalThis.qrcode;
   encoder.stringToBytes = (text) => textEncoder.encode(text);
   const matrix = encoder(0, "M");
@@ -151,9 +151,10 @@ export async function drawCard({ matrix, name, network, amount, reference, note 
   return card;
 }
 
-export async function downloadPng(canvas, filename) {
+export async function downloadPng(canvas, filename, isCurrent) {
   const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("The image could not be exported.");
+  if (!isCurrent()) return;
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

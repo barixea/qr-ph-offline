@@ -2,6 +2,8 @@
 
 The team build retains the payment card, QR display, and PNG export from QR Ph Offline. Admins can generate individual QRs or save up to 20 QRs at a time for one approved recipient. **Saved QRs** is shared by all admins, who can open, enable, disable, or delete codes. **History** shows the latest 100 generations and has its own delete action.
 
+From **Export**, choose a saved QR to download its PNG or payment card. The saved QR's name is used in the filename and on the payment card. **Download QR** exports the bare QR image. The code carries the custom name only if **Include custom name in the QR** was selected when it was generated.
+
 ## Configure the admin workspace
 
 1. Create a Supabase project and run [team.sql](../supabase/team.sql), then [saved-qrs.sql](../supabase/saved-qrs.sql) in the SQL Editor. For an existing deployment with the base schema, run only `saved-qrs.sql` before deploying this update.

@@ -413,6 +413,25 @@ canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 1; }
 .history { max-width: 600px; }
 .history > .message { text-align: center; }
 .history-list { display: grid; gap: 8px; padding: 0; margin: 15px 0 0; list-style: none; }
+.team-saved-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.team-saved-card {
+  display: grid; grid-template-rows: auto 1fr auto; gap: .6rem; min-width: 0; padding: .65rem;
+  border: 1px solid var(--line); border-radius: .75rem; background: var(--card-background);
+}
+.team-saved-preview {
+  display: grid; place-items: center; aspect-ratio: 1; padding: .3rem; overflow: hidden;
+  border: 1px solid var(--line); border-radius: .5rem; color: var(--muted); text-align: center;
+}
+.team-saved-preview canvas { display: block; width: 100%; height: auto; border-radius: .25rem; }
+.team-saved-details { display: grid; align-content: start; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.team-saved-details time { font-size: .75rem; color: var(--muted); }
+.team-saved-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+.team-saved-actions button:only-child { grid-column: 1 / -1; }
+.app .team-saved-actions button, .qr-dialog .team-saved-actions button { min-width: 0; min-height: 2.75rem; padding-inline: .25rem; }
+.app .team-saved-delete:hover { color: var(--error); }
+.team-export-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.team-export-name { display: grid; gap: .2rem; padding: .25rem 0; overflow-wrap: anywhere; }
+.team-export-name span { color: var(--muted); font-size: .75rem; }
 .history-row {
   display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center;
   border: 1px solid var(--line); border-radius: 12px; background: #211c19;

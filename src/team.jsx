@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { decodeFile } from "./qr.js";
+import { QrImage } from "./qr-image.jsx";
+import { decodeFile, encodeQr } from "./qr.js";
 
 async function callApi(action, body, token) {
   const response = await fetch("/api/team", {
@@ -293,11 +294,29 @@ export function TeamHistory({ team, formatAmount, historyDate }) {
   </>;
 }
 
-export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onUnavailable }) {
+function SavedQrPreview({ entry }) {
+  const matrix = useMemo(() => {
+    try {
+      return entry.payload ? encodeQr(entry.payload) : null;
+    } catch {
+      return null;
+    }
+  }, [entry.payload]);
+
+  return <div className="team-saved-preview">
+    {matrix ? <QrImage matrix={matrix} size={420} label={"QR preview for " + entry.name} /> :
+      <span>{entry.active ? "Preview unavailable" : "QR disabled"}</span>}
+  </div>;
+}
+
+export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onExport, onUnavailable }) {
   const [entries, setEntries] = useState(null);
   const [before, setBefore] = useState(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const selection = useRef(null);
+
+  useEffect(() => () => { selection.current = null; }, []);
 
   useEffect(() => {
     let current = true;
@@ -323,40 +342,58 @@ export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onUnavai
     }
   }
 
+  function useEntry(entry, show) {
+    run(async () => {
+      const request = team.call("open-saved-qr", { id: entry.id });
+      selection.current = request;
+      const payment = await request;
+      if (selection.current === request) show(payment);
+    });
+  }
+
   return <>
-    <p className="message">Saved QRs are shared with all admins.</p>
-    {entries?.length > 0 && <ul className="history-list" aria-label="Saved team QRs">
-      {entries.map(entry => <li className="team-history-row" key={entry.id}>
-        <section className="history-detail" aria-label="Saved QR details">
-          <strong>{entry.name}</strong>
-          <time dateTime={entry.created_at}>{historyDate.format(new Date(entry.created_at))}</time>
-          <small>{entry.active ? "Enabled" : "Disabled"}</small>
-        </section>
-        <div className="team-row-actions">
-          <strong className="history-amount">{formatAmount(entry.amount)}</strong>
-          <Button label={"Open " + entry.name} className="small-button" isDisabled={busy || !entry.active}
-            onClick={() => run(async () => onOpen(await team.call("open-saved-qr", { id: entry.id })))}>Open</Button>
-          <Button label={(entry.active ? "Disable " : "Enable ") + entry.name} className="small-button"
-            isDisabled={busy} onClick={() => run(async () => {
-              const updated = await team.call("update-saved-qr", { id: entry.id, active: !entry.active });
-              setEntries(items => items.map(item => item.id === updated.id ? updated : item));
-              if (!updated.active) onUnavailable(updated.id);
-            })}>{entry.active ? "Disable" : "Enable"}</Button>
-          <Button label={"Delete saved QR for " + entry.name} className="small-button history-delete"
-            isDisabled={busy} onClick={() => {
-              if (!window.confirm("Delete this saved QR for all admins?")) return;
-              run(async () => {
-                await team.call("delete-saved-qr", { id: entry.id });
-                setEntries(items => items.filter(item => item.id !== entry.id));
-                onUnavailable(entry.id);
-              });
-            }}>Delete</Button>
-        </div>
-      </li>)}
+    {onOpen && <p className="message">Saved QRs are shared with all admins.</p>}
+    {entries?.length > 0 && <ul className="history-list team-saved-grid" aria-label="Saved team QRs">
+      {entries.map(entry => {
+        const amount = formatAmount(entry.amount);
+        const label = entry.name + ", " + amount;
+        return <li className="team-saved-card" key={entry.id}>
+          <SavedQrPreview entry={entry} />
+          <div className="team-saved-details">
+            <strong>{entry.name}</strong>
+            <strong className="history-amount">{amount}</strong>
+            <time dateTime={entry.created_at}>{historyDate.format(new Date(entry.created_at))}</time>
+          </div>
+          <div className="team-saved-actions">
+            {onOpen && <Button label={"Open " + label} className="small-button" isDisabled={busy || !entry.active}
+              onClick={() => useEntry(entry, onOpen)}>Open</Button>}
+            <Button label={"Export " + label} className="small-button" isDisabled={busy || !entry.active}
+              onClick={() => useEntry(entry, onExport)}>Export</Button>
+            {onOpen && <>
+              <Button label={(entry.active ? "Disable " : "Enable ") + label} className="small-button"
+                isDisabled={busy} onClick={() => run(async () => {
+                  const updated = await team.call("update-saved-qr", { id: entry.id, active: !entry.active });
+                  setEntries(items => items.map(item => item.id === updated.id ? updated : item));
+                  if (!updated.active) onUnavailable(updated.id);
+                })}>{entry.active ? "Disable" : "Enable"}</Button>
+              <Button label={"Delete saved QR for " + label} className="small-button team-saved-delete"
+                isDisabled={busy} onClick={() => {
+                  if (!window.confirm("Delete this saved QR for all admins?")) return;
+                  run(async () => {
+                    await team.call("delete-saved-qr", { id: entry.id });
+                    setEntries(items => items.filter(item => item.id !== entry.id));
+                    onUnavailable(entry.id);
+                  });
+                }}>Delete</Button>
+            </>}
+          </div>
+        </li>;
+      })}
     </ul>}
     {before && <Button label="Load more" className="small-button" isLoading={busy}
       onClick={() => run(async () => {
-        const result = await team.call("saved-qrs", { before });
+        const { id, created_at } = before;
+        const result = await team.call("saved-qrs", { before: { id, created_at } });
         setEntries(items => [...items, ...result.entries]);
         setBefore(result.more ? result.entries.at(-1) : undefined);
       })} />}
