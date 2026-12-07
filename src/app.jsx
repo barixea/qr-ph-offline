@@ -34,7 +34,9 @@ const historyDate = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", time
 const quickAmounts = [50, 100, 250, 500];
 const panels = [["history", "History", "clock"], ["preview", "QR", QrNavigationIcon],
   ["export", "Export", "arrowDown"]];
-const teamPanels = [...panels, ["saved", "Saved QRs", BookmarkIcon], ["account", "Account", AccountIcon]];
+const [historyPanel, qrPanel, exportPanel] = panels;
+const teamPanels = [historyPanel, ["saved", "Saved QRs", BookmarkIcon], qrPanel,
+  exportPanel, ["account", "Account", AccountIcon]];
 const icons = {
   image: <><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m3.5 17 5-4 3 3 4.5-5 4.5 5"/></>,
   paste: <><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="6" rx="2"/><path d="m9 12-3 3 3 3m6-6 3 3-3 3"/></>,
