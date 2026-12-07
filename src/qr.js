@@ -4,7 +4,8 @@ export const cardBackground = "#181513";
 export const classicQrColors = { ink: "#000000", paper: "#ffffff" };
 const cardGold = "#edc9a2";
 
-export function drawQr(canvas, matrix, maxSize, { ink, paper } = classicQrColors) {
+export function drawQr(canvas, matrix, maxSize, colors = classicQrColors) {
+  const { ink, paper, centerMark } = colors;
   const size = matrix.getModuleCount();
   const unit = Math.floor(maxSize / (size + 8));
   canvas.width = canvas.height = (size + 8) * unit;
@@ -16,6 +17,38 @@ export function drawQr(canvas, matrix, maxSize, { ink, paper } = classicQrColors
     for (let column = 0; column < size; column++) {
       if (matrix.isDark(row, column)) context.fillRect((column + 4) * unit, (row + 4) * unit, unit, unit);
     }
+  }
+  if (centerMark) {
+    const original = decode(canvas)?.data;
+    if (!original) return;
+    const side = unit * Math.max(3, Math.floor(size / 7));
+    const offset = Math.round((canvas.width - side) / (2 * unit)) * unit;
+    context.fillStyle = paper;
+    context.fillRect(offset, offset, side, side);
+    context.save();
+    context.translate(offset + side / 2, offset + side / 2);
+    context.scale(side / 24, side / 24);
+    context.lineWidth = 3;
+    context.strokeStyle = "#18468e";
+    context.beginPath();
+    context.moveTo(-9, 2);
+    context.lineTo(-9, -6);
+    context.quadraticCurveTo(-9, -9, -6, -9);
+    context.lineTo(2, -9);
+    context.stroke();
+    context.strokeStyle = "#df1826";
+    context.beginPath();
+    context.moveTo(9, -2);
+    context.lineTo(9, 6);
+    context.quadraticCurveTo(9, 9, 6, 9);
+    context.lineTo(-2, 9);
+    context.stroke();
+    context.fillStyle = "#f5d919";
+    context.beginPath();
+    context.arc(0, 0, 5, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    if (decode(canvas)?.data !== original) drawQr(canvas, matrix, maxSize, classicQrColors);
   }
 }
 
@@ -130,23 +163,27 @@ export async function drawCard({ matrix, name, network, amount, reference, note 
 
   card.width = width;
   card.height = codeTop + image.height + 53 + details.length * 29;
-  context.fillStyle = cardBackground;
+  context.fillStyle = qrColors.cardLight ? "#ffffff" : cardBackground;
   context.fillRect(0, 0, width, card.height);
-  context.fillStyle = cardGold;
+  context.fillStyle = qrColors.cardLight ? "#18468e" : cardGold;
   context.fillRect(width / 2 - 36, 0, 72, 5);
   context.strokeStyle = "#51463b";
   context.strokeRect(18.5, 18.5, width - 37, card.height - 37);
-  context.drawImage(logo, (width - 119) / 2, 38, 119, 28);
+  const logoHeight = qrColors.cardLight ? 36 : 28;
+  const logoWidth = logoHeight * logo.naturalWidth / logo.naturalHeight;
+  if (qrColors.cardLight && !qrColors.cube) context.filter = "brightness(.24)";
+  context.drawImage(logo, (width - logoWidth) / 2, qrColors.cardLight ? 33 : 38, logoWidth, logoHeight);
+  context.filter = "none";
   context.textAlign = "center";
-  context.fillStyle = "#f2eae2";
+  context.fillStyle = qrColors.cardLight ? "#171717" : "#f2eae2";
   context.font = headline;
   names.forEach((line, index) => context.fillText(line, width / 2, 99 + index * 36));
   context.font = display;
-  context.fillStyle = cardGold;
+  context.fillStyle = qrColors.cardLight ? "#18468e" : cardGold;
   context.fillText(amount, width / 2, codeTop - 27, width - 72);
   context.drawImage(image, Math.floor((width - image.width) / 2), codeTop);
   context.font = small;
-  context.fillStyle = "#c9bfb6";
+  context.fillStyle = qrColors.cardLight ? "#333333" : "#c9bfb6";
   details.forEach((line, index) => context.fillText(line, width / 2, codeTop + image.height + 32 + index * 29));
   return card;
 }

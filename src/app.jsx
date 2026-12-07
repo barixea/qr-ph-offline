@@ -15,6 +15,7 @@ import { QrImage } from "./qr-image.jsx";
 import { TeamAccountSettings } from "./team-account.jsx";
 import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
+import philippineCube from "./philippine-cube.png";
 import "./styles.css";
 
 const qrPalettes = [
@@ -28,6 +29,9 @@ const qrPalettes = [
 const paletteColors = Object.fromEntries(qrPalettes.map(([label, ink]) => [
   label, label === "Classic" ? classicQrColors : { ink, paper: cardBackground },
 ]));
+const teamThemes = [["QR Ph White", "#ffffff"], ["Philippine Cube", "#18468e"]];
+paletteColors["QR Ph White"] = { ...classicQrColors, cardLight: true, centerMark: true };
+paletteColors["Philippine Cube"] = { ...classicQrColors, cardLight: true, cube: true };
 const emptyFields = { name: "", amount: "", reference: null, note: "" };
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 const historyDate = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short" });
@@ -152,7 +156,7 @@ function QuickAmounts({ amount, onChoose }) {
   </fieldset>;
 }
 
-function QrColorSelector({ matrix, palette, onChange }) {
+function QrColorSelector({ matrix, palette, onChange, team }) {
   const sample = useMemo(() => matrix ? null : prepareQr("QR Ph Offline color preview"), [matrix]);
   return <fieldset className="accents">
     <legend>QR color</legend>
@@ -162,7 +166,7 @@ function QrColorSelector({ matrix, palette, onChange }) {
       <span>{matrix ? palette : `Sample · ${palette}`}</span>
     </div>
     <div className="accent-options">
-      {qrPalettes.map(([label, ink]) => (
+      {(team ? [...qrPalettes, ...teamThemes] : qrPalettes).map(([label, ink]) => (
         <Button key={label} label={label} variant="ghost" aria-pressed={palette === label}
           onClick={() => onChange(label)}>
           <span className="accent-choice">
@@ -531,7 +535,7 @@ function App({ team }) {
       const saved = exportSource?.id && await team.call("open-saved-qr", { id: exportSource.id });
       if (!isCurrent()) return;
       const target = saved ? teamCard(saved) : exportPayment;
-      const image = asCard ? await drawCard(target, qrColors, qrPhLogo) : document.createElement("canvas");
+      const image = asCard ? await drawCard(target, qrColors, qrColors.cube ? philippineCube : qrPhLogo) : document.createElement("canvas");
       if (!asCard) drawQr(image, target.matrix, 800, qrColors);
       const filename = asCard ? "payment-card" : "payment-qr";
       const name = target.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
@@ -586,6 +590,14 @@ function App({ team }) {
             <h2 className="panel-title preview-title" id="preview-heading" tabIndex={-1}>Payment Card</h2>
             {team && <TeamControls team={team} onIssue={showTeamPayment} onSave={() => navigate("saved")} />}
             <div className="card-stage">
+              {team && <label className="team-form qr-theme-picker">QR theme
+                <select className="team-select" value={qrPalette} onChange={event => {
+                  setQrPalette(event.target.value);
+                  clearExportStatus();
+                }}>
+                  {[...qrPalettes, ...teamThemes].map(([label]) => <option key={label}>{label}</option>)}
+                </select>
+              </label>}
               <div className="stage">
                 <div className="stand-shadow" aria-hidden="true" />
                 <div className="stand-base" aria-hidden="true" />
@@ -595,8 +607,9 @@ function App({ team }) {
                       muted autoPlay playsInline aria-hidden="true"
                       onEnded={() => setMotionRun(0)} onError={() => setMotionRun(0)} />}
                   <div className="curtain-stage" id="curtain-stage" data-open={curtainsOpen} ref={curtainStage}>
-                    <div className="stand-face" inert={!curtainsOpen}>
-                      <img className="brand stand-brand" src={qrPhLogo} alt="" width="85" height="20" />
+                    <div className="stand-face" data-light-theme={qrColors.cardLight || undefined} inert={!curtainsOpen}>
+                      <img className={qrColors.cube ? "brand stand-cube" : "brand stand-brand"}
+                        src={qrColors.cube ? philippineCube : qrPhLogo} alt="" />
                       <div className="stand-body">
                         {payment ? (
                           <div id="payment-card" className="payment-card">
@@ -701,7 +714,7 @@ function App({ team }) {
                 onClick={() => { clearExportStatus(); setSavedExport(null); }} />}
             </div>}
             <div className="export-layout">
-              {activePanel === "export" && <QrColorSelector matrix={exportPayment?.matrix} palette={qrPalette}
+              {activePanel === "export" && <QrColorSelector team={!!team} matrix={exportPayment?.matrix} palette={qrPalette}
                 onChange={label => { setQrPalette(label); clearExportStatus(); }} />}
               <div className="export-files">
                 {team && exportPayment && <div className="team-export-name">

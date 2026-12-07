@@ -19,7 +19,7 @@ const result = buildSync({
   platform: "browser",
   format: "iife",
   target: ["chrome120", "safari17"],
-  loader: { ".woff2": "dataurl", ".svg": "dataurl" },
+  loader: { ".woff2": "dataurl", ".svg": "dataurl", ".png": "dataurl" },
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     __QR_TEAM__: JSON.stringify(team),
