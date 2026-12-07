@@ -1,5 +1,5 @@
 const { createHash } = require("node:crypto");
-const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
+const { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { buildSync } = require("esbuild");
 const team = process.argv.includes("--team");
@@ -76,6 +76,7 @@ const policy = [
   "font-src data:",
   "img-src blob: data:",
   "connect-src " + (team ? "'self'" : "'none'"),
+  ...(team ? ["media-src 'self'"] : []),
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
@@ -86,7 +87,10 @@ const values = {
   __TITLE__: team ? "QR Ph Team" : "QR Ph Offline",
 };
 const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__|__TITLE__/g, key => values[key]);
-if (team) mkdirSync(join(__dirname, "dist"), { recursive: true });
+if (team) {
+  mkdirSync(join(__dirname, "dist"), { recursive: true });
+  copyFileSync(join(__dirname, "motion/qr-ready/qr-ready.webm"), join(__dirname, "dist/qr-ready.webm"));
+}
 const destination = join(__dirname, team ? "dist/index.html" : "QR-Ph-Offline.html");
 const temporary = destination + "." + process.pid + ".tmp";
 try {

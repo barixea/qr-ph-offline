@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -19,21 +19,46 @@ export function TeamGate({ App, Header, ThemeProvider }) {
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [staySignedIn, setStaySignedIn] = useState(false);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
+  const restoring = useRef(null);
+  const signingOut = useRef(false);
 
-  function signOut() {
-    setSession(null);
-    setPassword("");
+  const restore = useCallback(() => {
+    restoring.current ??= callApi("restore").finally(() => { restoring.current = null; });
+    return restoring.current;
+  }, []);
+
+  useEffect(() => {
+    restore().then(setSession).catch(error => {
+      if (error.status !== 401 && error.status !== 403) setError(error.message);
+    }).finally(() => setChecking(false));
+  }, [restore]);
+
+  async function signOut() {
+    signingOut.current = true;
+    setError("");
+    try {
+      const renewed = await restoring.current?.catch(() => null);
+      await callApi("logout", {}, renewed?.token ?? session.token);
+      setSession(null);
+      setStaySignedIn(false);
+    } catch (error) {
+      setError("Sign-out could not be confirmed. Try again.");
+    } finally {
+      signingOut.current = false;
+    }
   }
 
   async function login(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || checking) return;
     setBusy(true);
     setError("");
     try {
-      setSession(await callApi("login", { email, password }));
+      setSession(await callApi("login", { email, password, staySignedIn }));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -46,29 +71,45 @@ export function TeamGate({ App, Header, ThemeProvider }) {
     try {
       return await callApi(action, body, session.token);
     } catch (error) {
+      if (error.status === 401 && !signingOut.current) {
+        try {
+          const renewed = await restore();
+          if (renewed?.user.email === session.user.email && !signingOut.current) {
+            setSession(renewed);
+            return await callApi(action, body, renewed.token);
+          }
+        } catch (renewalError) {
+          error = renewalError;
+        }
+      }
       if (error.status === 401 || error.status === 403) {
-        signOut();
+        setSession(null);
         setError(error.message);
       }
       throw error;
     }
   }
 
-  if (session) return <App team={{ user: session.user, call, signOut }} />;
+  if (session) return <App team={{ user: session.user, call, signOut, accountError: error }} />;
   return <ThemeProvider>
     <section className="app team-app team-sign-in">
       <Header />
       <main className="workspace">
         <h1 className="panel-title">QR Ph Team</h1>
+        {checking ? <p className="message team-session-status" role="status">Checking sign-in…</p> :
         <form className="payment-details team-form" onSubmit={login}>
           <h2>Admin sign-in</h2>
           <TextInput label="Email" type="email" value={email} onChange={setEmail}
             autoComplete="username" width="100%" isRequired />
           <TextInput label="Password" type="password" value={password} onChange={setPassword}
             autoComplete="current-password" width="100%" isRequired />
+          <label className="team-name-option">
+            <input type="checkbox" checked={staySignedIn} onChange={event => setStaySignedIn(event.target.checked)} />
+            Stay signed in
+          </label>
           <Button className="small-button" label="Sign in" type="submit" isLoading={busy} />
           {error && <p className="message error" role="alert">{error}</p>}
-        </form>
+        </form>}
       </main>
     </section>
   </ThemeProvider>;
@@ -84,6 +125,7 @@ export function TeamControls({ team, onIssue }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const qrFile = useRef(null);
 
   useEffect(() => {
     let current = true;
@@ -148,13 +190,16 @@ export function TeamControls({ team, onIssue }) {
           setStatus("Recipient approved.");
         });
       }}>
-        <label className="team-form">Upload receiving QR
-          <input type="file" accept="image/*" disabled={busy} onChange={event => {
-            const file = event.target.files[0];
-            event.target.value = "";
-            if (file) run(async () => setPayload((await decodeFile(file)).data));
-          }} />
-        </label>
+        <input ref={qrFile} type="file" accept="image/*" disabled={busy} hidden onChange={event => {
+          const file = event.target.files[0];
+          event.target.value = "";
+          if (file) run(async () => {
+            setPayload((await decodeFile(file)).data);
+            setStatus("QR image read. Review and approve the recipient.");
+          });
+        }} />
+        <Button label="Upload receiving QR" className="small-button team-upload" isDisabled={busy}
+          onClick={() => qrFile.current.click()} />
         <TextArea label="Receiving QR payload" value={payload} onChange={setPayload}
           rows={3} width="100%" maxLength={4096} hasAutoCorrect={false} />
         <Button label="Approve recipient" className="small-button" type="submit" isDisabled={busy || !payload.trim()} />

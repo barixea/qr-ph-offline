@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { teamRequest } from "../api/team.js";
+import handler, { teamRequest } from "../api/team.js";
 import { readPayment } from "../src/payment.js";
 
 const fixtures = JSON.parse(readFileSync(new URL("./original-qr-fixtures.json", import.meta.url)));
@@ -90,4 +90,62 @@ test("sign-in and every team action require admin membership", async ({ mock }) 
   assert.equal(history.length, 2);
   role = null;
   await assert.rejects(teamRequest("recipients", {}, "signed-in", env), { status: 403 });
+});
+
+test("stay signed in uses a private rotating cookie and clears it on logout", async context => {
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  context.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const profile = { id: recipient.id, email: "admin@example.invalid" };
+  let role = "admin";
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.pathname === "/auth/v1/logout") {
+      assert.equal(url.searchParams.get("scope"), "local");
+      assert.equal(options.headers.Authorization, "Bearer access");
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/rest/v1/team_members") return Response.json([{ role }]);
+    assert.equal(url.pathname, "/auth/v1/token");
+    assert.equal(options.headers.apikey, "publishable");
+    if (url.searchParams.get("grant_type") === "refresh_token") {
+      assert.deepEqual(JSON.parse(options.body), { refresh_token: "original" });
+      return Response.json({ user: profile, access_token: "new-access", refresh_token: "rotated" });
+    }
+    return Response.json({ user: profile, access_token: "access", refresh_token: "original" });
+  });
+
+  async function request(action, body = {}, headers = {}) {
+    const result = { headers: {} };
+    await handler({ method: "POST", body: { ...body, action }, headers: { "content-type": "application/json", ...headers } }, {
+      setHeader(name, value) { result.headers[name] = value; },
+      status(code) { result.status = code; return this; },
+      json(value) { result.body = value; },
+    });
+    return result;
+  }
+
+  const credentials = { email: profile.email, password: "local-test-password" };
+  const temporary = await request("login", credentials);
+  assert.match(temporary.headers["Set-Cookie"], /^__Host-qr-team=; Max-Age=0;/);
+  assert.equal((await request("restore")).body, null);
+
+  const remembered = await request("login", { ...credentials, staySignedIn: true });
+  assert.equal(remembered.headers["Set-Cookie"],
+    "__Host-qr-team=original; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Strict");
+  assert.deepEqual(remembered.body, { user: { email: profile.email }, token: "access" });
+  const restored = await request("restore", {}, { cookie: "__Host-qr-team=original" });
+  assert.match(restored.headers["Set-Cookie"], /^__Host-qr-team=rotated;/);
+  assert.deepEqual(restored.body, { user: { email: profile.email }, token: "new-access" });
+
+  const logout = await request("logout", {}, { authorization: "Bearer access" });
+  assert.match(logout.headers["Set-Cookie"], /^__Host-qr-team=; Max-Age=0;/);
+  role = "staff";
+  const denied = await request("restore", {}, { cookie: "__Host-qr-team=original" });
+  assert.equal(denied.status, 403);
+  assert.match(denied.headers["Set-Cookie"], /^__Host-qr-team=; Max-Age=0;/);
 });

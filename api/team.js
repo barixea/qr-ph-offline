@@ -4,6 +4,18 @@ import { generateTeamPayment, paymentAmount } from "../src/team-payment.js";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fields = "id,name,active";
 const historyFields = "id,name,amount,issuer,created_at";
+const sessionCookie = "__Host-qr-team";
+const sessionAge = 7 * 24 * 60 * 60;
+
+function rememberedToken(cookie = "") {
+  return cookie.match(/(?:^|;\s*)__Host-qr-team=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];
+}
+
+function writeSessionCookie(response, token) {
+  if (token && !/^[A-Za-z0-9_-]+$/.test(token)) throw new RequestError(502, "The team sign-in service returned an invalid session.");
+  response.setHeader("Set-Cookie",
+    `${sessionCookie}=${token || ""}; Max-Age=${token ? sessionAge : 0}; Path=/; HttpOnly; Secure; SameSite=Strict`);
+}
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -12,7 +24,8 @@ class RequestError extends Error {
   }
 }
 
-export async function teamRequest(action, body, token, env = process.env) {
+export async function teamRequest(action, body, token, env = process.env, refreshToken) {
+  if (action === "restore" && !refreshToken) return null;
   const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: publicKey, SUPABASE_SECRET_KEY: secretKey } = env;
   if (!url || !publicKey || !secretKey) throw new RequestError(503, "The team database is not configured.");
 
@@ -53,7 +66,27 @@ export async function teamRequest(action, body, token, env = process.env) {
     const result = await supabase("/auth/v1/token?grant_type=password", {
       key: publicKey, data: { email: body.email.trim(), password: body.password },
     });
-    return { user: await admin(result.user), token: result.access_token };
+    return {
+      user: await admin(result.user),
+      token: result.access_token,
+      refreshToken: body.staySignedIn === true ? result.refresh_token : null,
+    };
+  }
+  if (action === "restore") {
+    const result = await supabase("/auth/v1/token?grant_type=refresh_token", {
+      key: publicKey, data: { refresh_token: refreshToken },
+    });
+    return { user: await admin(result.user), token: result.access_token, refreshToken: result.refresh_token };
+  }
+  if (action === "logout") {
+    if (token) {
+      try {
+        await supabase("/auth/v1/logout?scope=local", { key: publicKey, bearer: token, method: "POST" });
+      } catch (error) {
+        if (error.status !== 401) throw error;
+      }
+    }
+    return null;
   }
 
   if (!token) throw new RequestError(401, "Sign in to use the team panel.");
@@ -121,9 +154,17 @@ export default async function handler(request, response) {
     const body = request.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RequestError(400, "Enter a valid request.");
     const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
-    response.status(200).json(await teamRequest(body.action, body, token));
+    if (body.action === "logout") writeSessionCookie(response);
+    const result = await teamRequest(body.action, body, token, process.env, rememberedToken(request.headers.cookie));
+    if (result && (body.action === "login" || body.action === "restore")) {
+      const { refreshToken, ...session } = result;
+      writeSessionCookie(response, refreshToken);
+      return response.status(200).json(session);
+    }
+    response.status(200).json(result);
   } catch (error) {
     const status = error instanceof RequestError ? error.status : 502;
+    if (request.body?.action === "restore" && (status === 401 || status === 403)) writeSessionCookie(response);
     response.status(status).json({ error: error instanceof RequestError ? error.message : "The team service is temporarily unavailable." });
   }
 }

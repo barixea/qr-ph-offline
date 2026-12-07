@@ -90,7 +90,8 @@ function AppHeader({ team }) {
     <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />
     {team && <section className="team-account" aria-label="Signed-in account">
       <small>{team.user.email} · Admin</small>
-      <Button label="Sign out" className="small-button" onClick={team.signOut} />
+      <Button label="Sign out" className="small-button" clickAction={team.signOut} />
+      {team.accountError && <p className="message error" role="alert">{team.accountError}</p>}
     </section>}
   </header>;
 }
@@ -266,6 +267,7 @@ function App({ team }) {
   const [historyLimit, setHistoryLimit] = useState(25);
   const [historyEntry, setHistoryEntry] = useState(null);
   const [teamPayment, setTeamPayment] = useState(null);
+  const [motionRun, setMotionRun] = useState(0);
 
   const curtainStage = useRef(null);
   const workspace = useRef(null);
@@ -376,6 +378,7 @@ function App({ team }) {
       return;
     }
     flushHistory();
+    setMotionRun(0);
     focusPanel.current = true;
     setActivePanel(panel);
   }
@@ -524,6 +527,11 @@ function App({ team }) {
     clearExportStatus();
     setTeamPayment({ ...result, matrix });
     setCurtainsOpen(true);
+    playReadyMotion();
+  }
+
+  function playReadyMotion() {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotionRun(run => run + 1);
   }
 
   return (
@@ -541,6 +549,10 @@ function App({ team }) {
                 <div className="stand-shadow" aria-hidden="true" />
                 <div className="stand-base" aria-hidden="true" />
                 <div className="stand-frame">
+                  {team && motionRun > 0 && activePanel === "preview" && curtainsOpen &&
+                    <video key={motionRun} className="team-ready-motion" src="/qr-ready.webm"
+                      muted autoPlay playsInline aria-hidden="true"
+                      onEnded={() => setMotionRun(0)} onError={() => setMotionRun(0)} />}
                   <div className="curtain-stage" id="curtain-stage" data-open={curtainsOpen} ref={curtainStage}>
                     <div className="stand-face" inert={!curtainsOpen}>
                       <img className="brand stand-brand" src={qrPhLogo} alt="" width="85" height="20" />
@@ -590,6 +602,8 @@ function App({ team }) {
               {payment?.hasAmount && <p id="verified" className="verification" role="status">
                 <Icon name="check" /> Amount in QR
               </p>}
+              {team && teamPayment && curtainsOpen && <Button label="Replay animation" variant="ghost"
+                className="team-replay" onClick={playReadyMotion} />}
             </div>
             <p className="visually-hidden" role="status">{importAnnouncement}</p>
             {source && (

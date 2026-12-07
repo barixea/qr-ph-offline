@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=320,height=500">
+  <title>QR Ph Team — QR ready</title>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <style>
+    :root { --gold: #edc9a2; --highlight: #f2eae2; }
+    html, body { margin: 0; width: 320px; height: 500px; overflow: hidden; background: transparent; }
+    #qr-ready { position: relative; width: 100%; height: 100%; }
+    .outline {
+      position: absolute; inset: 15px; border: 2px solid var(--gold); border-radius: 33px;
+      box-shadow: 0 0 15px #edc9a29a, inset 0 0 7px #edc9a243;
+    }
+    .corner { position: absolute; width: 44px; height: 44px; border: 0 solid var(--highlight); }
+    .tl { top: 14px; left: 14px; border-width: 3px 0 0 3px; border-top-left-radius: 34px; }
+    .tr { top: 14px; right: 14px; border-width: 3px 3px 0 0; border-top-right-radius: 34px; }
+    .bl { bottom: 14px; left: 14px; border-width: 0 0 3px 3px; border-bottom-left-radius: 34px; }
+    .br { bottom: 14px; right: 14px; border-width: 0 3px 3px 0; border-bottom-right-radius: 34px; }
+    .sweep {
+      position: absolute; left: 14px; right: 14px; top: 44px; height: 50px;
+      border-inline: 3px solid var(--gold); border-radius: 10px;
+      filter: drop-shadow(0 0 5px var(--gold));
+    }
+  </style>
+</head>
+<body>
+  <main id="qr-ready" data-composition-id="qr-ready" data-start="0" data-duration="1.2" data-width="320" data-height="500">
+    <div id="outline" class="clip outline" data-start="0" data-duration="1.2" data-track-index="0" aria-hidden="true"></div>
+    <div id="corner-tl" class="clip corner tl" data-start="0" data-duration="1.2" data-track-index="1" aria-hidden="true"></div>
+    <div id="corner-tr" class="clip corner tr" data-start="0" data-duration="1.2" data-track-index="2" aria-hidden="true"></div>
+    <div id="corner-bl" class="clip corner bl" data-start="0" data-duration="1.2" data-track-index="3" aria-hidden="true"></div>
+    <div id="corner-br" class="clip corner br" data-start="0" data-duration="1.2" data-track-index="4" aria-hidden="true"></div>
+    <div id="sweep" class="clip sweep" data-start="0" data-duration="1.2" data-track-index="5" aria-hidden="true"></div>
+  </main>
+  <script>
+    window.__timelines = window.__timelines || {};
+    const timeline = gsap.timeline({ paused: true });
+    timeline.fromTo(".outline", { opacity: 0, scale: 0.99 }, { opacity: 0.75, scale: 1, duration: 0.38, ease: "power2.out" }, 0.1);
+    timeline.fromTo(".sweep", { opacity: 0, y: 0 }, { opacity: 1, y: 52, duration: 0.19, ease: "sine.out" }, 0.12);
+    timeline.to(".sweep", { y: 370, opacity: 0, duration: 0.49, ease: "power1.inOut" }, 0.31);
+    timeline.fromTo(".corner", { opacity: 0, scale: 0.84 }, { opacity: 1, scale: 1, stagger: 0.035, duration: 0.25, ease: "back.out(1.2)" }, 0.21);
+    timeline.to(".outline, .corner", { opacity: 0, duration: 0.45, ease: "sine.inOut" }, 0.7);
+    window.__timelines["qr-ready"] = timeline;
+  </script>
+</body>
+</html>
