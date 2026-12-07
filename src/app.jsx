@@ -13,6 +13,8 @@ import { createReceivingPayment, editPayment, normalizeAmount, readPayment } fro
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, loadQrArtwork, prepareQr } from "./qr.js";
 import { QrImage } from "./qr-image.jsx";
 import { TeamAccountSettings } from "./team-account.jsx";
+import { PortalAdmin } from "./portal-admin.jsx";
+import { PortalControls } from "./portal-controls.jsx";
 import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
 import philippineCube from "./philippine-cube.png";
@@ -41,6 +43,7 @@ const panels = [["history", "History", "clock"], ["preview", "QR", QrNavigationI
 const [historyPanel, qrPanel, exportPanel] = panels;
 const teamPanels = [historyPanel, ["saved", "Saved QRs", BookmarkIcon], qrPanel,
   exportPanel, ["account", "Account", AccountIcon]];
+const portalPanels = [teamPanels[1], qrPanel, exportPanel];
 const icons = {
   image: <><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m3.5 17 5-4 3 3 4.5-5 4.5 5"/></>,
   paste: <><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="6" rx="2"/><path d="m9 12-3 3 3 3m6-6 3 3-3 3"/></>,
@@ -120,7 +123,7 @@ function AppHeader({ team }) {
   return <header className="app-header">
     <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />
     {team && <section className="team-account" aria-label="Signed-in account">
-      <small>{team.user.email} · Admin</small>
+      <small>{team.user.email}{team.portal ? "" : " · Admin"}</small>
       <Button label="Sign out" className="small-button" clickAction={team.signOut} />
       {team.accountError && <p className="message error" role="alert">{team.accountError}</p>}
     </section>}
@@ -269,7 +272,7 @@ function LargeQr({ payment, isOpen, onOpenChange, colors }) {
 }
 
 function App({ team }) {
-  const [qrPalette, setQrPalette] = useState("Gold");
+  const [qrPalette, setQrPalette] = useState(team?.portal ? "QR Ph White" : "Gold");
   const [activePanel, setActivePanel] = useState("preview");
   const [curtainsOpen, setCurtainsOpen] = useState(false);
   const [source, setSource] = useState(null);
@@ -584,14 +587,15 @@ function App({ team }) {
 
   return (
     <PaymentTheme>
-      <div className={team ? "app team-app" : "app"}>
+      <div className={team ? "app team-app" + (team.portal ? " portal-app" : "") : "app"}>
         <AppHeader team={team} />
         <main className="workspace" ref={workspace}>
-          <h1 className="visually-hidden">{team ? "QR Ph Team" : "QR Ph Offline"}</h1>
+          <h1 className="visually-hidden">{team?.portal ? "QR Ph User Portal" : team ? "QR Ph Team" : "QR Ph Offline"}</h1>
           <section className={team ? "panel team-preview" : "panel"} id="preview-panel"
             aria-labelledby="preview-heading" hidden={activePanel !== "preview"}>
             <h2 className="panel-title preview-title" id="preview-heading" tabIndex={-1}>Payment Card</h2>
-            {team && <TeamControls team={team} onIssue={showTeamPayment} onSave={() => navigate("saved")} />}
+            {team && (team.portal ? <PortalControls team={team} onIssue={showTeamPayment} />
+              : <TeamControls team={team} onIssue={showTeamPayment} onSave={() => navigate("saved")} />)}
             <div className="card-stage">
               {team && <label className="team-form qr-theme-picker">QR theme
                 <select className="team-select" value={qrPalette} onChange={event => {
@@ -744,7 +748,7 @@ function App({ team }) {
             </div>
           </section>
 
-          <section className="panel history" id="history-panel" aria-labelledby="history-heading" hidden={activePanel !== "history"}>
+          {!team?.portal && <section className="panel history" id="history-panel" aria-labelledby="history-heading" hidden={activePanel !== "history"}>
             <h2 className="panel-title" id="history-heading" tabIndex={-1}>QR History</h2>
             {team ? (activePanel === "history" && <TeamHistory team={team} formatAmount={formatAmount} historyDate={historyDate} />) : <>
             <p className="message">Generated QRs on this device</p>
@@ -761,7 +765,7 @@ function App({ team }) {
             {historyEntries?.length > historyLimit && <Button className="small-button" label="Load more"
               onClick={() => setHistoryLimit(value => value + 25)} />}
             </>}
-          </section>
+          </section>}
 
           {team && <section className="panel" id="saved-panel" aria-labelledby="saved-heading" hidden={activePanel !== "saved"}>
             <h2 className="panel-title" id="saved-heading" tabIndex={-1}>Saved QRs</h2>
@@ -777,13 +781,16 @@ function App({ team }) {
                 setSavedExport(payment => payment?.id === id ? null : payment);
               }} />}
           </section>}
-          {team && <section className="panel" id="account-panel" aria-labelledby="account-heading" hidden={activePanel !== "account"}>
+          {team && !team.portal && <section className="panel" id="account-panel" aria-labelledby="account-heading" hidden={activePanel !== "account"}>
             <h2 className="panel-title" id="account-heading" tabIndex={-1}>Account settings</h2>
-            {activePanel === "account" && <TeamAccountSettings team={team} />}
+            {activePanel === "account" && <>
+              <TeamAccountSettings team={team} />
+              <PortalAdmin team={team} formatAmount={formatAmount} historyDate={historyDate} />
+            </>}
           </section>}
         </main>
         <nav className="app-nav" aria-label="Payment workflow">
-          {(team ? teamPanels : panels).map(([id, label, glyph]) => (
+          {(team?.portal ? portalPanels : team ? teamPanels : panels).map(([id, label, glyph]) => (
             <Button key={id} variant="ghost" label={label} className={id === "preview" ? "nav-qr" : "nav-side"}
               aria-current={id === activePanel ? "page" : undefined} onClick={() => navigate(id)}>
               <span className="nav-content">
@@ -870,5 +877,5 @@ function App({ team }) {
 }
 
 createRoot(document.getElementById("root")).render(__QR_TEAM__
-  ? <TeamGate App={App} Header={AppHeader} ThemeProvider={PaymentTheme} />
+  ? <TeamGate App={App} Header={AppHeader} ThemeProvider={PaymentTheme} portal={__QR_PORTAL__} />
   : <App />);

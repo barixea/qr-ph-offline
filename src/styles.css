@@ -89,6 +89,10 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 .team-account-settings { display: grid; align-items: start; gap: 1rem; margin-top: 1rem; }
 .team-account-settings .payment-details { margin: 0; }
 .team-account-settings .small-button { min-height: 2.75rem; }
+.portal-admin summary, .portal-management summary { cursor: pointer; color: var(--champagne); }
+.portal-management { margin-top: .75rem; }
+.portal-review-preview { justify-items: center; }
+.portal-review-preview canvas { width: min(100%, 16rem); }
 .team-form { display: grid; gap: .65rem; }
 .team-form > * { min-width: 0; }
 .team-form h2 { font: 400 1.35rem var(--heading-font); color: var(--champagne); }
@@ -492,6 +496,7 @@ canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 1; }
   padding-inline: var(--team-nav-inset);
 }
 .team-app .app-nav::before, .team-app .app-nav::after { display: none; }
+.portal-app .app-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .app .app-nav button {
   width: 100%; min-width: 0; min-height: 58px; padding: 0 4px 5px; align-items: end;
   border: 0; border-radius: 0; color: var(--muted); background: transparent;

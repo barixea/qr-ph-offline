@@ -16,7 +16,7 @@ async function callApi(action, body, token) {
   return result;
 }
 
-export function TeamGate({ App, Header, ThemeProvider }) {
+export function TeamGate({ App, Header, ThemeProvider, portal }) {
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -101,15 +101,15 @@ export function TeamGate({ App, Header, ThemeProvider }) {
     setNotice("Password changed. Sign in with your new password.");
   }
 
-  if (session) return <App team={{ user: session.user, call, signOut, changePassword, accountError: error }} />;
+  if (session) return <App team={{ user: session.user, call, signOut, changePassword, accountError: error, portal }} />;
   return <ThemeProvider>
     <section className="app team-app team-sign-in">
       <Header />
       <main className="workspace">
-        <h1 className="panel-title">QR Ph Team</h1>
+        <h1 className="panel-title">{portal ? "QR Ph User Portal" : "QR Ph Team"}</h1>
         {checking ? <p className="message team-session-status" role="status">Checking sign-in…</p> :
         <form className="payment-details team-form" onSubmit={login}>
-          <h2>Admin sign-in</h2>
+          <h2>{portal ? "User sign-in" : "Admin sign-in"}</h2>
           {notice && <p className="message" role="status">{notice}</p>}
           <TextInput label="Email" type="email" value={email} onChange={setEmail}
             autoComplete="username" width="100%" isRequired />
@@ -120,6 +120,7 @@ export function TeamGate({ App, Header, ThemeProvider }) {
             Stay signed in
           </label>
           <Button className="small-button" label="Sign in" type="submit" isLoading={busy} />
+          {portal && <p className="message">Successful sign-ins and QR generation record your IP and browser-reported device details for fraud review.</p>}
           {error && <p className="message error" role="alert">{error}</p>}
         </form>}
       </main>
@@ -363,8 +364,8 @@ export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onExport
   }
 
   return <>
-    {onOpen && <p className="message">Saved QRs are shared with all admins.</p>}
-    {entries?.length > 0 && <ul className="history-list team-saved-grid" aria-label="Saved team QRs">
+    {onOpen && !team.portal && <p className="message">Saved QRs are shared with all admins.</p>}
+    {entries?.length > 0 && <ul className="history-list team-saved-grid" aria-label={team.portal ? "Your saved QRs" : "Saved team QRs"}>
       {entries.map(entry => {
         const amount = formatAmount(entry.amount);
         const label = entry.name + ", " + amount;
@@ -380,7 +381,7 @@ export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onExport
               onClick={() => useEntry(entry, onOpen)}>Open</Button>}
             <Button label={"Export " + label} className="small-button" isDisabled={busy || !entry.active}
               onClick={() => useEntry(entry, onExport)}>Export</Button>
-            {onOpen && <>
+            {onOpen && !team.portal && <>
               <Button label={(entry.active ? "Disable " : "Enable ") + label} className="small-button"
                 isDisabled={busy} onClick={() => run(async () => {
                   const updated = await team.call("update-saved-qr", { id: entry.id, active: !entry.active });

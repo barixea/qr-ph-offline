@@ -2,7 +2,8 @@ const { createHash } = require("node:crypto");
 const { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { buildSync } = require("esbuild");
-const team = process.argv.includes("--team");
+const portal = process.argv.includes("--portal") || process.env.QR_SITE === "portal";
+const team = portal || process.argv.includes("--team");
 
 function read(path) {
   return readFileSync(join(__dirname, path), "utf8").replace(/\r\n?/g, "\n");
@@ -23,6 +24,7 @@ const result = buildSync({
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     __QR_TEAM__: JSON.stringify(team),
+    __QR_PORTAL__: JSON.stringify(portal),
   },
   jsx: "automatic",
   bundle: true,
@@ -84,7 +86,7 @@ const policy = [
 const values = {
   __CONTENT_POLICY__: policy,
   __SCRIPT__: script,
-  __TITLE__: team ? "QR Ph Team" : "QR Ph Offline",
+  __TITLE__: portal ? "QR Ph User Portal" : team ? "QR Ph Team" : "QR Ph Offline",
 };
 const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__|__TITLE__/g, key => values[key]);
 if (team) {

@@ -1,5 +1,7 @@
 import { readPayment } from "../src/payment.js";
 import { generateTeamPayment, paymentAmount } from "../src/team-payment.js";
+import { RequestError } from "../server/request-error.js";
+import { portalAccess, portalAction, portalAdminAction, recordPortalLogin, requestAudit } from "../server/portal.js";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fields = "id,name,active";
@@ -27,13 +29,6 @@ function writeSessionCookie(response, token) {
     `${sessionCookie}=${token || ""}; Max-Age=${token ? sessionAge : 0}; Path=/; HttpOnly; Secure; SameSite=Strict`);
 }
 
-class RequestError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
 function savedPreview({ payload, ...entry }) {
   return entry.active ? { ...entry, payload } : entry;
 }
@@ -42,8 +37,9 @@ function accountSettings({ nickname, history_nickname_only }) {
   return { nickname, historyNicknameOnly: history_nickname_only };
 }
 
-export async function teamRequest(action, body, token, env = process.env, refreshToken) {
+export async function teamRequest(action, body, token, env = process.env, refreshToken, headers = {}) {
   if (action === "restore" && !refreshToken) return null;
+  const portal = env.QR_SITE === "portal";
   const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: publicKey, SUPABASE_SECRET_KEY: secretKey } = env;
   if (!url || !publicKey || !secretKey) throw new RequestError(503, "The team database is not configured.");
 
@@ -61,6 +57,9 @@ export async function teamRequest(action, body, token, env = process.env, refres
     });
     if (!response.ok) {
       if (response.status === 429) throw new RequestError(429, "Too many requests. Try again in a moment.");
+      if (response.status === 409 && action === "portal-submit-recipient") {
+        throw new RequestError(409, "You already have a receiving QR awaiting review.");
+      }
       if (changingPassword) {
         const error = await response.json().catch(() => null);
         const message = passwordErrors.get(error?.error_code);
@@ -90,7 +89,8 @@ export async function teamRequest(action, body, token, env = process.env, refres
     const result = await supabase("/auth/v1/token?grant_type=password", {
       key: publicKey, data: { email: body.email.trim(), password: body.password },
     });
-    await admin(result.user);
+    if (portal) await recordPortalLogin(supabase, result.user.id, requestAudit(headers, env.VERCEL === "1"));
+    else await admin(result.user);
     return {
       user: { email: result.user.email },
       token: result.access_token,
@@ -101,7 +101,8 @@ export async function teamRequest(action, body, token, env = process.env, refres
     const result = await supabase("/auth/v1/token?grant_type=refresh_token", {
       key: publicKey, data: { refresh_token: refreshToken },
     });
-    await admin(result.user);
+    if (portal) await portalAccess(supabase, result.user.id);
+    else await admin(result.user);
     return { user: { email: result.user.email }, token: result.access_token, refreshToken: result.refresh_token };
   }
   if (action === "logout") {
@@ -115,9 +116,14 @@ export async function teamRequest(action, body, token, env = process.env, refres
     return null;
   }
 
-  if (!token) throw new RequestError(401, "Sign in to use the team panel.");
+  if (!token) throw new RequestError(401, portal ? "Sign in to use the QR Ph user portal." : "Sign in to use the team panel.");
   const profile = await supabase("/auth/v1/user", { key: publicKey, bearer: token });
+  if (portal) {
+    await portalAccess(supabase, profile.id);
+    return portalAction(supabase, profile.id, action, body, requestAudit(headers, env.VERCEL === "1"));
+  }
   const member = await admin(profile);
+  if (typeof action === "string" && action.startsWith("portal-admin-")) return portalAdminAction(supabase, action, body);
   if (action === "account-settings") return accountSettings(member);
   if (action === "save-account-settings") {
     const { nickname, historyNicknameOnly } = body;
@@ -277,7 +283,7 @@ export default async function handler(request, response) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RequestError(400, "Enter a valid request.");
     const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (body.action === "logout") writeSessionCookie(response);
-    const result = await teamRequest(body.action, body, token, process.env, rememberedToken(request.headers.cookie));
+    const result = await teamRequest(body.action, body, token, process.env, rememberedToken(request.headers.cookie), request.headers);
     if (body.action === "change-password") writeSessionCookie(response);
     if (result && (body.action === "login" || body.action === "restore")) {
       const { refreshToken, ...session } = result;

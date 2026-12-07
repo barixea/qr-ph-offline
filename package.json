@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node build.cjs",
     "build:team": "node build.cjs --team",
+    "build:portal": "node build.cjs --portal",
     "start": "node serve.cjs 127.0.0.1 8080",
     "test": "node --test"
   },
