@@ -4,6 +4,9 @@ import { generateTeamPayment, paymentAmount } from "../src/team-payment.js";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fields = "id,name,active";
 const historyFields = "id,name,amount,issuer,created_at";
+const savedFields = "id,name,amount,active,created_at";
+const savedPageSize = 25;
+const savedTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
 const sessionCookie = "__Host-qr-team";
 const sessionAge = 7 * 24 * 60 * 60;
 
@@ -98,28 +101,83 @@ export async function teamRequest(action, body, token, env = process.env, refres
   if (action === "history") {
     return supabase("/rest/v1/team_qr_history?select=" + historyFields + "&order=created_at.desc&limit=100");
   }
-  if (action === "generate") {
+  if (action === "saved-qrs") {
+    const query = new URLSearchParams({
+      select: savedFields,
+      order: "created_at.desc,id.desc",
+      limit: savedPageSize + 1,
+    });
+    if (body.before !== undefined) {
+      const { id, created_at: date } = body.before ?? {};
+      if (typeof id !== "string" || !uuid.test(id) || typeof date !== "string" || !savedTimestamp.test(date)) {
+        throw new RequestError(400, "Invalid saved QR page.");
+      }
+      query.set("or", `(created_at.lt.${date},and(created_at.eq.${date},id.lt.${id}))`);
+    }
+    const rows = await supabase("/rest/v1/team_saved_qrs?" + query);
+    return { entries: rows.slice(0, savedPageSize), more: rows.length > savedPageSize };
+  }
+  if (["open-saved-qr", "update-saved-qr", "delete-saved-qr", "delete-history"].includes(action)) {
+    if (typeof body.id !== "string" || !uuid.test(body.id)) throw new RequestError(400, "Select a QR.");
+    const filter = "?id=eq." + body.id;
+    if (action === "delete-history") {
+      await supabase("/rest/v1/team_qr_history" + filter, { method: "DELETE" });
+      return { ok: true };
+    }
+    const path = "/rest/v1/team_saved_qrs" + filter;
+    if (action === "open-saved-qr") {
+      const [payment] = await supabase(path + "&active=eq.true&select=id,payload,network,name,amount");
+      if (!payment) throw new RequestError(404, "This saved QR is disabled or has been deleted.");
+      return payment;
+    }
+    if (action === "delete-saved-qr") {
+      await supabase(path, { method: "DELETE" });
+      return { ok: true };
+    }
+    if (typeof body.active !== "boolean") throw new RequestError(400, "Choose whether to enable or disable this QR.");
+    const [updated] = await supabase(path + "&select=" + savedFields, {
+      method: "PATCH", data: { active: body.active }, prefer: "return=representation",
+    });
+    if (!updated) throw new RequestError(404, "This saved QR has been deleted.");
+    return updated;
+  }
+  if (action === "generate" || action === "save-qrs") {
     if (typeof body.id !== "string" || !uuid.test(body.id)) throw new RequestError(400, "Select an approved recipient.");
     const name = body.name ?? "";
     if (typeof name !== "string" || name.length > 60) throw new RequestError(400, "Use up to 60 characters for the custom name.");
-    let amount;
+    const requested = action === "generate" ? [body.amount] : body.amounts;
+    if (!Array.isArray(requested) || !requested.length || requested.length > 20) {
+      throw new RequestError(400, "Enter between 1 and 20 QR amounts.");
+    }
+    let amounts;
     try {
-      amount = paymentAmount(body.amount);
+      amounts = requested.map(paymentAmount);
+      if (amounts.length > 1 && amounts.includes("")) throw new Error("Enter an amount for every QR in a batch.");
     } catch (error) {
       throw new RequestError(400, error.message);
     }
     const [recipient] = await supabase("/rest/v1/team_recipients?select=id,name,payload&active=eq.true&id=eq." + body.id);
     if (!recipient) throw new RequestError(404, "This recipient is no longer available.");
-    let payment;
+    let payments;
     try {
-      payment = generateTeamPayment(recipient, amount, { name, includeNameInQr: body.includeNameInQr === true });
+      payments = amounts.map(amount => ({
+        ...generateTeamPayment(recipient, amount, { name, includeNameInQr: body.includeNameInQr === true }),
+        name: name.trim() || recipient.name,
+        amount,
+      }));
     } catch (error) {
       throw new RequestError(400, error.message);
     }
-    await supabase("/rest/v1/team_qr_history", {
-      data: { recipient_id: recipient.id, name: recipient.name, amount, issuer: user.email, issued_by: profile.id },
-    });
-    return { ...payment, name: name.trim() || recipient.name, amount };
+    const generation = { recipient_id: recipient.id, name: recipient.name, issuer: user.email, issued_by: profile.id };
+    if (action === "save-qrs") {
+      const saved = await supabase("/rest/v1/rpc/save_team_qrs", {
+        data: { p_recipient_id: recipient.id, p_issuer: user.email, p_issued_by: profile.id, p_payments: payments },
+      });
+      if (!saved) throw new RequestError(404, "This recipient is no longer available.");
+      return { count: payments.length };
+    }
+    await supabase("/rest/v1/team_qr_history", { data: { ...generation, amount: amounts[0] } });
+    return payments[0];
   }
   if (action !== "approve" && action !== "disable") throw new RequestError(400, "Unknown team action.");
   if (action === "disable") {

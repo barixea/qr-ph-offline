@@ -53,7 +53,10 @@ test("sign-in and every team action require admin membership", async ({ mock }) 
   await assert.rejects(teamRequest("history", {}, null, {}), { status: 503 });
   await assert.rejects(teamRequest("history", {}, null, env), { status: 401 });
   await assert.rejects(teamRequest("login", credentials, null, env), { status: 403 });
-  for (const action of ["recipients", "history", "generate", "approve", "disable"]) {
+  for (const action of [
+    "recipients", "history", "generate", "approve", "disable", "save-qrs", "saved-qrs",
+    "open-saved-qr", "update-saved-qr", "delete-saved-qr", "delete-history",
+  ]) {
     await assert.rejects(teamRequest(action, {}, "signed-in", env), { status: 403 });
   }
   role = "admin";
@@ -90,6 +93,97 @@ test("sign-in and every team action require admin membership", async ({ mock }) 
   assert.equal(history.length, 2);
   role = null;
   await assert.rejects(teamRequest("recipients", {}, "signed-in", env), { status: 403 });
+});
+
+test("admins can save and manage a batch independently of history", async ({ mock }) => {
+  const saved = [];
+  const history = [];
+  const date = "2026-12-07T09:00:00.123456+00:00";
+  const profiles = {
+    first: { id: "12345678-9012-1234-1234-123456789034", email: "first@example.invalid" },
+    second: { id: "12345678-9012-1234-1234-123456789056", email: "second@example.invalid" },
+  };
+  const idFor = value => "12345678-9012-1234-1234-" + String(value).padStart(12, "0");
+  const empty = () => new Response(null, { status: 204 });
+  let recipientAvailable = true;
+  mock.method(globalThis, "fetch", async (url, options) => {
+    const { method } = options;
+    const body = options.body && JSON.parse(options.body);
+    const id = url.searchParams.get("id")?.slice(3);
+    const select = url.searchParams.get("select")?.split(",");
+    switch (url.pathname) {
+      case "/auth/v1/user":
+        return Response.json(profiles[options.headers.Authorization.slice(7)]);
+      case "/rest/v1/team_members":
+        assert.ok(Object.values(profiles).some(profile => url.searchParams.get("user_id") === "eq." + profile.id));
+        return Response.json([{ role: "admin" }]);
+      case "/rest/v1/team_recipients":
+        return Response.json([recipient]);
+      case "/rest/v1/rpc/save_team_qrs":
+        if (!recipientAvailable) return Response.json(false);
+        assert.equal(body.p_recipient_id, recipient.id);
+        assert.equal(body.p_issuer, profiles.first.email);
+        assert.equal(body.p_issued_by, profiles.first.id);
+        body.p_payments.forEach((payment, index) => {
+          saved.push({ ...payment, active: true, id: idFor(index + 1), created_at: date });
+          history.push({ id: idFor(index + 101), name: recipient.name, amount: payment.amount });
+        });
+        return Response.json(true);
+      case "/rest/v1/team_saved_qrs": {
+        if (method === "DELETE") {
+          saved.splice(saved.findIndex(row => row.id === id), 1);
+          return empty();
+        }
+        if (method === "PATCH") {
+          const row = saved.find(row => row.id === id);
+          if (row) row.active = body.active;
+          return Response.json(row ? [row] : []);
+        }
+        const cursor = url.searchParams.get("or");
+        if (cursor) assert.equal(cursor, `(created_at.lt.${date},and(created_at.eq.${date},id.lt.${idFor(1)}))`);
+        return Response.json(saved.filter(row => !cursor && (!id || row.id === id && row.active))
+          .map(row => Object.fromEntries(select.map(field => [field, row[field]]))));
+      }
+      case "/rest/v1/team_qr_history":
+        if (method === "DELETE") {
+          history.splice(history.findIndex(row => row.id === id), 1);
+          return empty();
+        }
+        return Response.json(history);
+      default:
+        assert.fail("Unexpected request to " + url.pathname);
+    }
+  });
+
+  const call = (action, body = {}, admin = "second") => teamRequest(action, body, admin, env);
+  await assert.rejects(call("save-qrs", { id: recipient.id, amounts: ["23", "not an amount"] }, "first"), { status: 400 });
+  await assert.rejects(call("save-qrs", { id: recipient.id, amounts: Array(21).fill("23") }, "first"), { status: 400 });
+  assert.equal(saved.length, 0);
+  assert.deepEqual(await call("save-qrs", {
+    id: recipient.id, amounts: ["23", "75.5"], name: "Pop-up Shop", includeNameInQr: true,
+  }, "first"), { count: 2 });
+  const { entries } = await call("saved-qrs");
+  assert.deepEqual(entries.map(entry => entry.amount), ["23.00", "75.50"]);
+  assert.equal("payload" in entries[0], false);
+  assert.deepEqual(await call("saved-qrs", { before: entries[0] }), { entries: [], more: false });
+
+  const id = entries[0].id;
+  const opened = await call("open-saved-qr", { id });
+  assert.equal(readPayment(opened.payload).fields.get("59"), "Pop-up Shop");
+  assert.equal(readPayment(opened.payload).fields.get("54"), "23.00");
+  await call("update-saved-qr", { id, active: false });
+  await assert.rejects(call("open-saved-qr", { id }), { status: 404 });
+  await call("update-saved-qr", { id, active: true });
+  await call("delete-history", { id: history[0].id });
+  assert.equal((await call("open-saved-qr", { id })).payload, opened.payload);
+  await call("delete-saved-qr", { id: entries[1].id });
+  assert.equal((await call("history")).length, 1);
+  assert.equal((await call("saved-qrs")).entries.length, 1);
+  await assert.rejects(call("open-saved-qr", { id: entries[1].id }), { status: 404 });
+
+  recipientAvailable = false;
+  await assert.rejects(call("save-qrs", { id: recipient.id, amounts: ["23"] }, "first"), { status: 404 });
+  assert.equal(saved.length, 1);
 });
 
 test("stay signed in uses a private rotating cookie and clears it on logout", async context => {

@@ -11,7 +11,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } from "./history.js";
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, prepareQr } from "./qr.js";
-import { TeamControls, TeamGate, TeamHistory } from "./team.jsx";
+import { TeamControls, TeamGate, TeamHistory, TeamSavedQrs } from "./team.jsx";
 import qrPhLogo from "./qr-ph.svg";
 import "./styles.css";
 
@@ -32,6 +32,7 @@ const historyDate = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", time
 const quickAmounts = [50, 100, 250, 500];
 const panels = [["history", "History", "clock"], ["preview", "QR", QrNavigationIcon],
   ["export", "Export", "arrowDown"]];
+const teamPanels = [...panels, ["saved", "Saved QRs", BookmarkIcon]];
 const icons = {
   image: <><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m3.5 17 5-4 3 3 4.5-5 4.5 5"/></>,
   paste: <><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="6" rx="2"/><path d="m9 12-3 3 3 3m6-6 3 3-3 3"/></>,
@@ -46,6 +47,13 @@ const icons = {
 
 function formatAmount(amount) {
   return amount ? peso.format(Number(amount)) : "Open amount";
+}
+
+function BookmarkIcon(props) {
+  return <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4Z" />
+  </svg>;
 }
 
 function Icon({ name, ...props }) {
@@ -543,7 +551,7 @@ function App({ team }) {
           <section className={team ? "panel team-preview" : "panel"} id="preview-panel"
             aria-labelledby="preview-heading" hidden={activePanel !== "preview"}>
             <h2 className="panel-title preview-title" id="preview-heading" tabIndex={-1}>Payment Card</h2>
-            {team && <TeamControls team={team} onIssue={showTeamPayment} />}
+            {team && <TeamControls team={team} onIssue={showTeamPayment} onSave={() => navigate("saved")} />}
             <div className="card-stage">
               <div className="stage">
                 <div className="stand-shadow" aria-hidden="true" />
@@ -698,9 +706,18 @@ function App({ team }) {
             </>}
           </section>
 
+          {team && <section className="panel history" id="saved-panel" aria-labelledby="saved-heading" hidden={activePanel !== "saved"}>
+            <h2 className="panel-title" id="saved-heading" tabIndex={-1}>Saved QRs</h2>
+            {activePanel === "saved" && <TeamSavedQrs team={team} formatAmount={formatAmount} historyDate={historyDate}
+              onOpen={result => {
+                navigate("preview");
+                showTeamPayment(result);
+              }}
+              onUnavailable={id => setTeamPayment(payment => payment?.id === id ? null : payment)} />}
+          </section>}
         </main>
         <nav className="app-nav" aria-label="Payment workflow">
-          {panels.map(([id, label, glyph]) => (
+          {(team ? teamPanels : panels).map(([id, label, glyph]) => (
             <Button key={id} variant="ghost" label={label} className={id === "preview" ? "nav-qr" : "nav-side"}
               aria-current={id === activePanel ? "page" : undefined} onClick={() => navigate(id)}>
               <span className="nav-content">

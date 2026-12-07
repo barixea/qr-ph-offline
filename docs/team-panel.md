@@ -1,10 +1,10 @@
 # QR Ph Team
 
-The team build retains the payment card, QR display, and PNG export from QR Ph Offline. Admins approve or disable recipients, generate QRs, and see the last 100 generations.
+The team build retains the payment card, QR display, and PNG export from QR Ph Offline. Admins can generate individual QRs or save up to 20 QRs at a time for one approved recipient. **Saved QRs** is shared by all admins, who can open, enable, disable, or delete codes. **History** shows the latest 100 generations and has its own delete action.
 
 ## Configure the admin workspace
 
-1. Create a Supabase project and run [team.sql](../supabase/team.sql) in the SQL Editor.
+1. Create a Supabase project and run [team.sql](../supabase/team.sql), then [saved-qrs.sql](../supabase/saved-qrs.sql) in the SQL Editor. For an existing deployment with the base schema, run only `saved-qrs.sql` before deploying this update.
 2. Turn off **Allow new users to sign up** under Supabase Auth settings. Under **Authentication → Users → Add user → Create new user**, use each approved admin's own email and a unique password. Provision the account directly and share any initial credential privately. Copy the user's UUID and grant access with the SQL below. Removing the membership revokes access to the team API.
 3. Connect the GitHub repository to the Vercel project and set **Production → Branch Tracking** to `team-admin-panel`. Vercel Hobby is for personal or noncommercial use. [Vercel terms](https://vercel.com/legal/terms#hobby-plan)
 4. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` in Vercel's Production environment and deploy the branch. Keep the secret key in server environment variables. The included `vercel.json` selects the admin build.
@@ -20,6 +20,6 @@ For email invitations or password recovery by email, configure [custom SMTP in S
 
 To develop locally, run `npm ci` and `npm test`. Use `npx vercel dev` with Supabase configured to exercise the sign-in and API.
 
-History records QR generation. Confirm payments in the receiving bank or wallet. Disabling a recipient prevents future generation through the panel. QRs already issued can still be scanned.
+History records QR generation. Confirm payments in the receiving bank or wallet. Deleting a history record leaves any saved QR available, and deleting a saved QR leaves its history record. Disabling a recipient prevents future generation through the panel. Disabling a saved QR blocks opening it from the panel. Copies already issued can still be scanned.
 
 The existing `npm run build` command still produces the standalone offline HTML file.

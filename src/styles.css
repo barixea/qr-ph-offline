@@ -120,6 +120,8 @@ fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
   border-radius: .75rem; background: var(--card-background); overflow-wrap: anywhere;
 }
 .team-history-row .history-detail :is(strong, time) { white-space: normal; }
+.team-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
+.history .team-row-actions .small-button { min-height: 2.75rem; margin-top: 0; }
 .panel-title {
   color: var(--champagne); font: 330 clamp(33px, 8vw, 49px)/1.03 var(--heading-font);
   letter-spacing: -.044em; outline: none; text-align: center;
@@ -442,6 +444,8 @@ canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 1; }
 }
 .app-nav::before { left: calc(env(safe-area-inset-left) + (100% - env(safe-area-inset-left) - env(safe-area-inset-right)) / 3); }
 .app-nav::after { right: calc(env(safe-area-inset-right) + (100% - env(safe-area-inset-left) - env(safe-area-inset-right)) / 3); }
+.team-app .app-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.team-app .app-nav::before, .team-app .app-nav::after { display: none; }
 .app .app-nav button {
   width: 100%; min-width: 0; min-height: 58px; padding: 0 4px 5px; align-items: end;
   border: 0; border-radius: 0; color: var(--muted); background: transparent;
@@ -508,7 +512,6 @@ canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 1; }
   }
   .team-app .team-account { margin-block-start: 0; }
   .team-app .app-nav { padding-inline: max(1rem, calc((100% - 44rem) / 2)); }
-  .team-app .app-nav::before, .team-app .app-nav::after { display: none; }
   .team-sign-in .app-header { grid-template-columns: 1fr; justify-items: center; }
   .team-sign-in .workspace { display: grid; align-content: safe center; padding-block-end: 4rem; }
   .team-preview {
