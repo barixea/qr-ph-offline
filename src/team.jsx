@@ -319,7 +319,7 @@ function SavedQrPreview({ entry }) {
 
   return <div className="team-saved-preview">
     {matrix ? <QrImage matrix={matrix} size={420} label={"QR preview for " + entry.name} /> :
-      <span>{entry.active ? "Preview unavailable" : "QR disabled"}</span>}
+      <span>{entry.blockedBank ? "Receiving bank blocked" : entry.active ? "Preview unavailable" : "QR disabled"}</span>}
   </div>;
 }
 

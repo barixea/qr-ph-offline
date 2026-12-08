@@ -14,6 +14,7 @@ The portal and admin panel use the same Supabase project. Deploy the portal as a
 ## Pilot rules
 
 - One active receiving account per user. Saving a different receiving QR replaces the current account. Existing pending first accounts become active for enabled users, and existing active accounts retain their payment destination.
+- The portal blocks QR Ph receiving accounts that identify MariBank or SeaBank Philippines in their routing data. Previously saved accounts are checked at generation, and matching saved QRs are unavailable in the user portal.
 - Five new QRs per user per Philippine calendar day. A database transaction checks the limit and records each generation. Expired QRs still count toward the day’s limit. Reopening or downloading a saved QR does not count again.
 - Saved QRs expire five hours after generation. The portal hides them at expiry and a scheduled database job clears their payment payloads every minute. Admin History retains the audit metadata and fingerprint. Previously downloaded static payment QRs can still be scanned.
 - The display name appears on the payment card, in Saved QRs, and on both PNG downloads. The receiving account and name in its payment code come from the saved receiving QR.

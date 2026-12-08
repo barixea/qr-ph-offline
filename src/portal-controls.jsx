@@ -67,7 +67,9 @@ export function PortalControls({ team, onIssue }) {
         <p className="message">Saved QRs expire 5 hours after generation.</p>
         <Button label="Generate and save QR" className="small-button" type="submit" isLoading={busy}
           isDisabled={status.remaining === 0} />
-      </form> : <p className="message">Add your receiving QR to start generating.</p>}
+      </form> : <p className="message">{status.receivingBankBlocked ?
+        "MariBank and SeaBank receiving QRs are blocked. Add a different receiving QR." :
+        "Add your receiving QR to start generating."}</p>}
       <details className="team-form" open={!receivingAccount || undefined}>
         <summary>{receivingAccount ? "Replace receiving account" : "Add a receiving account"}</summary>
         <form className="team-form team-recipient-form" onSubmit={event => {
@@ -75,7 +77,7 @@ export function PortalControls({ team, onIssue }) {
           run(async () => {
             const saved = await team.call("portal-save-recipient", { payload });
             setPayload("");
-            setStatus(previous => ({ ...previous, approved: saved }));
+            setStatus(previous => ({ ...previous, approved: saved, receivingBankBlocked: false }));
           });
         }}>
           <input ref={fileInput} type="file" accept="image/*" disabled={busy} hidden onChange={event => {

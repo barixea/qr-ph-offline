@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { teamRequest } from "../api/team.js";
-import { readPayment } from "../src/payment.js";
+import { createReceivingPayment, editPayment, readPayment } from "../src/payment.js";
 import { requestAudit } from "../server/portal.js";
 
 const fixtures = JSON.parse(readFileSync(new URL("./original-qr-fixtures.json", import.meta.url)));
@@ -164,6 +164,50 @@ test("portal audit columns and QR previews are restricted to admin History", asy
   expired = true;
   await assert.rejects(call("portal-admin-generated-qr", { id: ownId }), { status: 404 });
   assert.deepEqual(await call("portal-admin-history"), [event]);
+});
+
+test("MariBank or SeaBank routing blocks new and previously saved portal QRs", async ({ mock }) => {
+  const personal = bic => createReceivingPayment({ bic, account: "0000000000", city: "Test City" }).payload;
+  const blocked = personal("LAUIPHM2XXX");
+  const merchant = readPayment(fixtures["merchant-qr"]);
+  merchant.fields.set("28", merchant.fields.get("27").replace("TESTPHM0XXX", "LAUIPHM2XXX"));
+  const multipleRoutes = editPayment(merchant, { amount: "25.00", name: "", reference: null, keepInitiation: true, cardOnly: true });
+  const saved = { id: ownId, name: "Saved test QR", amount: "25.00", payload: blocked, expires_at: expiresAt };
+  const allowed = { ...saved, id: otherId, name: "MariBank fundraiser", payload: fixtures["merchant-qr"] };
+
+  mock.method(globalThis, "fetch", async url => {
+    switch (url.pathname) {
+      case "/auth/v1/user":
+        return Response.json(user);
+      case "/rest/v1/portal_members":
+        return Response.json([{ active: true }]);
+      case "/rest/v1/portal_recipients":
+        return Response.json([{ id: ownId, name: "Previously saved recipient", payload: blocked }]);
+      case "/rest/v1/portal_activity":
+        if (url.searchParams.get("select") === "id") return Response.json([]);
+        if (url.searchParams.get("id") === "eq." + ownId) return Response.json([saved]);
+        if (url.searchParams.get("id") === "eq." + otherId) return Response.json([allowed]);
+        return Response.json([saved, allowed]);
+      default:
+        assert.fail("Blocked QRs must not reach a write operation: " + url.pathname);
+    }
+  });
+
+  const call = (action, body = {}) => teamRequest(action, body, "signed-in", portal);
+  for (const payload of [personal("LAUIPHM2"), blocked, multipleRoutes]) {
+    await assert.rejects(call("portal-save-recipient", { payload }), { status: 422, message: /MariBank and SeaBank/ });
+  }
+  const status = await call("portal-status");
+  assert.equal(status.approved, null);
+  assert.equal(status.receivingBankBlocked, true);
+  await assert.rejects(call("portal-generate", { id: ownId, amount: "25" }), { status: 422 });
+  await assert.rejects(call("open-saved-qr", { id: ownId }), { status: 422 });
+  const { entries } = await call("saved-qrs");
+  assert.equal(entries[0].active, false);
+  assert.equal(entries[0].blockedBank, true);
+  assert.equal("payload" in entries[0], false);
+  assert.equal(entries[1].active, true);
+  assert.equal((await call("open-saved-qr", { id: otherId })).payload, allowed.payload);
 });
 
 test("audit IP comes from the Vercel header and device text is bounded", () => {

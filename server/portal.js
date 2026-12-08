@@ -11,6 +11,9 @@ const members = "/rest/v1/portal_members";
 const activity = "/rest/v1/portal_activity";
 const pageSize = 25;
 const portalDailyLimit = 5;
+// MariBank and its former name SeaBank Philippines use the same bank identifier.
+const blockedBankCode = /^LAUIPHM2(?:[A-Z0-9]{3})?$/i;
+const blockedBankMessage = "MariBank and SeaBank receiving QRs are blocked. Use a receiving QR from another bank or wallet.";
 
 function search(path, filters) {
   return path + "?" + new URLSearchParams(filters);
@@ -31,6 +34,10 @@ function savedPayment({ id, name, amount, payload, network, created_at, expires_
 
 function availableQrFilters() {
   return { event: "eq.generate", expires_at: "gt." + new Date().toISOString(), payload: "not.is.null" };
+}
+
+function isBlockedBank({ bankCodes }) {
+  return bankCodes.some(code => blockedBankCode.test(code.trim()));
 }
 
 export function requestAudit(headers, onVercel) {
@@ -60,10 +67,12 @@ export async function portalAction(db, userId, action, body, audit) {
     const dayStart = today + "T00:00:00+08:00";
     const [generated, [approved]] = await Promise.all([
       db(search(activity, { ...ownership, select: "id", event: "eq.generate", created_at: "gte." + dayStart, limit: portalDailyLimit })),
-      db(search(recipients, { ...ownership, status: "eq.approved", select: "id,name" })),
+      db(search(recipients, { ...ownership, status: "eq.approved", select: "id,name,payload" })),
     ]);
+    const receivingBankBlocked = !!approved && isBlockedBank(readPayment(approved.payload));
     return {
-      approved: approved ?? null,
+      approved: approved && !receivingBankBlocked ? { id: approved.id, name: approved.name } : null,
+      receivingBankBlocked,
       limit: portalDailyLimit,
       remaining: portalDailyLimit - generated.length,
       resets_at: new Date(Date.parse(dayStart) + 86400000).toISOString(),
@@ -77,6 +86,7 @@ export async function portalAction(db, userId, action, body, audit) {
     } catch (error) {
       throw new RequestError(400, error.message);
     }
+    if (isBlockedBank(source)) throw new RequestError(422, blockedBankMessage);
     const id = await rpc(db, "save_recipient", { p_user: userId, p_name: source.name, p_payload: source.payload });
     if (!id) throw new RequestError(403, "Your user portal access has been suspended.");
     return { id, name: source.name };
@@ -89,6 +99,7 @@ export async function portalAction(db, userId, action, body, audit) {
     }
     const [recipient] = await db(search(recipients, { ...ownership, id: "eq." + id, status: "eq.approved", select: "id,name,payload" }));
     if (!recipient) throw new RequestError(404, "Choose your active receiving account.");
+    if (isBlockedBank(readPayment(recipient.payload))) throw new RequestError(422, blockedBankMessage);
     let amount, payment;
     try {
       amount = paymentAmount(body.amount);
@@ -113,6 +124,7 @@ export async function portalAction(db, userId, action, body, audit) {
     if (action === "open-saved-qr") {
       const [qr] = await db(search(activity, { ...filters, id: "eq." + requireId(body.id) }));
       if (!qr) throw new RequestError(404, "This saved QR has expired or is unavailable.");
+      if (isBlockedBank(readPayment(qr.payload))) throw new RequestError(422, blockedBankMessage);
       return savedPayment(qr);
     }
     Object.assign(filters, { order: "created_at.desc,id.desc", limit: pageSize + 1 });
@@ -124,7 +136,11 @@ export async function portalAction(db, userId, action, body, audit) {
     }
     const rows = await db(search(activity, filters));
     return {
-      entries: rows.slice(0, pageSize).map(row => ({ ...savedPayment(row), active: true })),
+      entries: rows.slice(0, pageSize).map(row => {
+        const { payload, ...payment } = savedPayment(row);
+        return isBlockedBank(readPayment(payload)) ? { ...payment, active: false, blockedBank: true } :
+          { ...payment, payload, active: true };
+      }),
       more: rows.length > pageSize,
     };
   }

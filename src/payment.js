@@ -45,13 +45,16 @@ export function readPayment(text) {
     throw new Error("The QR checksum does not match. Import the original from your bank or wallet.");
   }
   let network;
+  const bankCodes = [];
   for (const [tag, value] of fields) {
     if (Number(tag) < 26 || Number(tag) > 51) continue;
     try {
-      const id = parseFields(Array.from(value)).get("00")?.toLowerCase();
+      const routing = parseFields(Array.from(value));
+      const id = routing.get("00")?.toLowerCase();
       if (PHP_NETWORKS.has(id)) {
-        network = id === "ph.ppmi.p2m" ? "QR Ph Merchant" : "QR Ph / InstaPay";
-        break;
+        network ??= id === "ph.ppmi.p2m" ? "QR Ph Merchant" : "QR Ph / InstaPay";
+        const bankCode = routing.get("01");
+        if (bankCode) bankCodes.push(bankCode);
       }
     } catch {
       // An unrelated routing template can be passed through unchanged.
@@ -62,7 +65,7 @@ export function readPayment(text) {
   }
   if (fields.has("54")) normalizeAmount(fields.get("54"));
   const additional = fields.has("62") ? parseFields(Array.from(fields.get("62"))) : new Map();
-  return { payload, fields, additional, network, name: fields.get("59") || "Recipient from imported QR" };
+  return { payload, fields, additional, network, bankCodes, name: fields.get("59") || "Recipient from imported QR" };
 }
 
 export function normalizeAmount(value) {
