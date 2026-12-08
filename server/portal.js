@@ -66,7 +66,8 @@ export async function portalAction(db, userId, action, body, audit) {
     const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     const dayStart = today + "T00:00:00+08:00";
     const [generated, [approved]] = await Promise.all([
-      db(search(activity, { ...ownership, select: "id", event: "eq.generate", created_at: "gte." + dayStart, limit: portalDailyLimit })),
+      db(search(activity, { ...ownership, select: "id", event: "eq.generate", counts_toward_quota: "eq.true",
+        created_at: "gte." + dayStart, limit: portalDailyLimit })),
       db(search(recipients, { ...ownership, status: "eq.approved", select: "id,name,payload" })),
     ]);
     const receivingBankBlocked = !!approved && isBlockedBank(readPayment(approved.payload));

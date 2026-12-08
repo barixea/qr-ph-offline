@@ -59,6 +59,7 @@ test("portal users can save and use their own receiving QR immediately", async (
         if (selected === "id") {
           assert.equal(url.searchParams.get("limit"), "5");
           assert.equal(url.searchParams.get("payload"), null);
+          assert.equal(url.searchParams.get("counts_toward_quota"), "eq.true");
           return Response.json(Array.from({ length: Math.min(quota, 5) }, () => ({ id: ownId })));
         }
         assert.match(url.searchParams.get("expires_at"), /^gt\./);
