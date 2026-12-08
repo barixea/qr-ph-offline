@@ -86,9 +86,11 @@ const policy = [
 const values = {
   __CONTENT_POLICY__: policy,
   __SCRIPT__: script,
+  __FAVICON__: portal ? '<link rel="icon" type="image/png" sizes="64x64" href="data:image/png;base64,' +
+    readFileSync(join(__dirname, "src/qr-ph-icon.png")).toString("base64") + '">' : "",
   __TITLE__: portal ? "PHC User Portal" : team ? "QR Ph Team" : "QR Ph Offline",
 };
-const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__|__TITLE__/g, key => values[key]);
+const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__|__FAVICON__|__TITLE__/g, key => values[key]);
 if (team) {
   mkdirSync(join(__dirname, "dist"), { recursive: true });
   copyFileSync(join(__dirname, "motion/qr-ready/qr-ready.webm"), join(__dirname, "dist/qr-ready.webm"));
