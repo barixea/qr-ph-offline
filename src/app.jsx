@@ -62,11 +62,11 @@ function formatAmount(amount) {
   return amount ? peso.format(Number(amount)) : "Open amount";
 }
 
-function teamCard(result) {
+function teamCard(result, portal) {
   return {
     matrix: result.matrix ?? prepareQr(result.payload),
     name: result.name,
-    network: result.network,
+    network: portal ? "SCAN TO PAY" : result.network,
     amount: formatAmount(result.amount),
     hasAmount: !!result.amount,
   };
@@ -335,7 +335,7 @@ function App({ team }) {
   }, [team, teamPayment, source, amountInputValue, name, reference, keepInitiation, labelsOnCardOnly]);
   const cardReference = (reference ?? "").trim();
   const cardName = teamPayment?.name ?? (name.trim() || "QR Ph payment");
-  const payment = teamPayment ? teamCard(teamPayment) : request.matrix ? {
+  const payment = teamPayment ? teamCard(teamPayment, team.portal) : request.matrix ? {
     matrix: request.matrix,
     name: cardName,
     network: source.network,
@@ -345,7 +345,7 @@ function App({ team }) {
     note: fields.note.trim(),
   } : null;
   const exportSource = savedExport ?? teamPayment;
-  const exportPayment = savedExport ? teamCard(savedExport) : payment;
+  const exportPayment = savedExport ? teamCard(savedExport, team.portal) : payment;
   useDeadline(Math.min(qrExpiry(teamPayment), qrExpiry(savedExport)), () => {
     const now = Date.now();
     if (qrExpiry(teamPayment) <= now) {
@@ -554,7 +554,7 @@ function App({ team }) {
     try {
       const saved = exportSource?.id && await team.call("open-saved-qr", { id: exportSource.id });
       if (!isCurrent()) return;
-      const target = saved ? teamCard(saved) : exportPayment;
+      const target = saved ? teamCard(saved, team.portal) : exportPayment;
       const image = asCard ? await drawCard(target, qrColors, qrPhLogo) : document.createElement("canvas");
       if (!asCard) {
         const artwork = qrColors.artwork ? await loadQrArtwork(qrColors.artwork) : null;
