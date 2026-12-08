@@ -164,6 +164,27 @@ function wrapText(context, text, maxWidth) {
   return lines;
 }
 
+export async function drawLabeledQr(qr, name, { ink, paper }) {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  const font = '500 34px "DM Sans", system-ui';
+  await document.fonts.load(font, name);
+  context.font = font;
+  const lines = wrapText(context, name, qr.width - 64);
+  const labelHeight = 24 + lines.length * 42;
+  canvas.width = qr.width;
+  canvas.height = qr.height + labelHeight;
+  context.fillStyle = paper;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.font = font;
+  context.textAlign = "center";
+  context.textBaseline = "top";
+  context.fillStyle = ink;
+  lines.forEach((line, index) => context.fillText(line, canvas.width / 2, 24 + index * 42));
+  context.drawImage(qr, 0, labelHeight);
+  return canvas;
+}
+
 export async function drawCard({ matrix, name, network, amount, reference, note }, qrColors, logoSource) {
   const card = document.createElement("canvas");
   const image = document.createElement("canvas");

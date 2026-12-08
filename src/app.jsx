@@ -10,7 +10,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } from "./history.js";
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
-import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, loadQrArtwork, prepareQr } from "./qr.js";
+import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawLabeledQr, drawQr, loadQrArtwork, prepareQr } from "./qr.js";
 import { QrImage } from "./qr-image.jsx";
 import { qrExpiry, useDeadline } from "./qr-expiry.js";
 import { TeamAccountSettings } from "./team-account.jsx";
@@ -564,7 +564,8 @@ function App({ team }) {
       const name = target.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
       const amount = (saved || exportSource)?.amount;
       const suffix = team ? ` - ${name}${amount ? " - PHP " + amount : ""}` : "";
-      await downloadPng(image, filename + suffix + ".png", isCurrent);
+      const png = !asCard && team?.portal ? await drawLabeledQr(image, target.name, qrColors) : image;
+      await downloadPng(png, filename + suffix + ".png", isCurrent);
       if (isCurrent()) setExportStatus("PNG download started.");
     } catch (error) {
       if (isCurrent()) setExportStatus(error.status === 404 ? error.message : "The image could not be exported.");
