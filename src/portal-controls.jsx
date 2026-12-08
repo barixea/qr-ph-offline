@@ -3,6 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { decodeFile } from "./qr.js";
+import { useDeadline } from "./qr-expiry.js";
 
 export function PortalControls({ team, onIssue }) {
   const [status, setStatus] = useState(null);
@@ -22,6 +23,12 @@ export function PortalControls({ team, onIssue }) {
     });
     return () => { current = false; };
   }, [team]);
+
+  useDeadline(Date.parse(status?.resets_at), () => {
+    team.call("portal-status").then(next => {
+      setStatus(previous => previous.resets_at === next.resets_at ? previous : next);
+    }).catch(error => setError(error.message));
+  });
 
   async function run(task) {
     if (busy) return;
@@ -53,7 +60,8 @@ export function PortalControls({ team, onIssue }) {
         <TextInput label="Card display name" value={name} onChange={setName} width="100%" maxLength={60} />
         <TextInput label="Amount (PHP)" value={amount} onChange={setAmount} width="100%" maxLength={13}
           inputMode="decimal" placeholder="Open amount" />
-        <p className="message" role="status">{status.remaining} of 20 QRs left today. Resets at midnight Philippine time.</p>
+        <p className="message" role="status">{status.remaining} of {status.limit} QRs left today. Resets at midnight Philippine time.</p>
+        <p className="message">Saved QRs expire 5 hours after generation.</p>
         <Button label="Generate and save QR" className="small-button" type="submit" isLoading={busy}
           isDisabled={status.remaining === 0} />
       </form> : <p className="message">Add your receiving QR to start generating.</p>}

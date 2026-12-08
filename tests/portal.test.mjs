@@ -11,6 +11,7 @@ const otherId = "12345678-9012-1234-1234-123456789013";
 const ownId = "12345678-9012-1234-1234-123456789014";
 const env = { SUPABASE_URL: "https://test.invalid", SUPABASE_PUBLISHABLE_KEY: "public", SUPABASE_SECRET_KEY: "server" };
 const portal = { ...env, QR_SITE: "portal", VERCEL: "1" };
+const expiresAt = new Date(Date.now() + 5 * 3600000).toISOString();
 
 test("portal users can save and use their own receiving QR immediately", async ({ mock }) => {
   const source = readPayment(fixtures["merchant-qr"]);
@@ -18,6 +19,7 @@ test("portal users can save and use their own receiving QR immediately", async (
   let quota = 0;
   let recipient;
   let revokedSessions = 0;
+  let savedExpired = false;
   const requests = [];
   mock.method(globalThis, "fetch", async (url, options) => {
     const data = options.body && JSON.parse(options.body);
@@ -53,8 +55,16 @@ test("portal users can save and use their own receiving QR immediately", async (
         assert.equal(url.searchParams.get("event"), "eq.generate");
         const selected = url.searchParams.get("select");
         assert.doesNotMatch(selected, /ip|device|email/);
-        return Response.json(url.searchParams.get("id") === "eq." + otherId ? [] : [{
-          id: ownId, name: "Card label", amount: "23.00", payload: source.payload, ip: "203.0.113.10", email: user.email,
+        if (selected === "id") {
+          assert.equal(url.searchParams.get("limit"), "5");
+          assert.equal(url.searchParams.get("payload"), null);
+          return Response.json(Array.from({ length: Math.min(quota, 5) }, () => ({ id: ownId })));
+        }
+        assert.match(url.searchParams.get("expires_at"), /^gt\./);
+        assert.equal(url.searchParams.get("payload"), "not.is.null");
+        return Response.json(savedExpired || url.searchParams.get("id") === "eq." + otherId ? [] : [{
+          id: ownId, name: "Card label", amount: "23.00", payload: source.payload, expires_at: expiresAt,
+          ip: "203.0.113.10", email: user.email,
         }]);
       }
       case "/rest/v1/rpc/portal_generate":
@@ -64,7 +74,8 @@ test("portal users can save and use their own receiving QR immediately", async (
         assert.equal(data.p_name, "Card label");
         assert.equal(readPayment(data.p_payload).fields.get("59"), source.fields.get("59"));
         assert.match(data.p_fingerprint, /^[0-9a-f]{64}$/);
-        return Response.json(++quota > 20 ? { error: "limit" } : { id: ownId, remaining: 20 - quota });
+        return Response.json(quota >= 5 ? { error: "limit" } :
+          { id: ownId, remaining: 5 - ++quota, expires_at: expiresAt });
       default:
         assert.fail("Unexpected request path " + url.pathname);
     }
@@ -80,6 +91,7 @@ test("portal users can save and use their own receiving QR immediately", async (
   await assert.rejects(call("open-saved-qr", { id: otherId }), { status: 404 });
   const saved = (await call("saved-qrs", { user_id: otherId })).entries[0];
   assert.equal(saved.id, ownId);
+  assert.equal(saved.expires_at, expiresAt);
   assert.equal("ip" in saved || "email" in saved, false);
   assert.equal("ip" in await call("open-saved-qr", { id: ownId }), false);
   const body = { id: ownId, amount: "23", name: "Card label", includeNameInQr: true, p_ip: "198.51.100.3" };
@@ -87,8 +99,17 @@ test("portal users can save and use their own receiving QR immediately", async (
   await assert.rejects(call("portal-save-recipient", { payload: "invalid" }), { status: 400 });
   assert.deepEqual(await call("portal-save-recipient", { payload: source.payload, user_id: otherId, name: "Override" }),
     { id: ownId, name: source.name });
-  assert.equal((await call("portal-generate", body)).remaining, 19);
-  quota = 20;
+  for (let remaining = 4; remaining >= 0; remaining--) {
+    const issued = await call("portal-generate", body);
+    assert.equal(issued.remaining, remaining);
+    assert.equal(issued.expires_at, expiresAt);
+  }
+  savedExpired = true;
+  assert.deepEqual((await call("saved-qrs")).entries, []);
+  await assert.rejects(call("open-saved-qr", { id: ownId }), { status: 404 });
+  const status = await call("portal-status");
+  assert.equal(status.limit, 5);
+  assert.equal(status.remaining, 0);
   await assert.rejects(call("portal-generate", body), { status: 429 });
   active = false;
   await assert.rejects(call("login", { email: user.email, password: "test-password" }), { status: 403 });
@@ -102,7 +123,8 @@ test("portal users can save and use their own receiving QR immediately", async (
 test("portal audit columns and QR previews are restricted to admin History", async ({ mock }) => {
   let admin = false;
   let auditReads = 0;
-  const event = { id: ownId, email: user.email, event: "generate", ip: "203.0.113.10", device: "Browser" };
+  let expired = false;
+  const event = { id: ownId, email: user.email, event: "generate", ip: "203.0.113.10", device: "Browser", expires_at: expiresAt };
   mock.method(globalThis, "fetch", async url => {
     switch (url.pathname) {
       case "/auth/v1/user":
@@ -115,10 +137,12 @@ test("portal audit columns and QR previews are restricted to admin History", asy
       case "/rest/v1/portal_activity": {
         auditReads++;
         const selected = url.searchParams.get("select");
-        if (selected === "name,payload") {
+        if (selected === "name,payload,expires_at") {
           assert.equal(url.searchParams.get("event"), "eq.generate");
           assert.equal(url.searchParams.get("id"), "eq." + ownId);
-          return Response.json([{ name: "Portal QR", payload: fixtures["merchant-qr"] }]);
+          assert.match(url.searchParams.get("expires_at"), /^gt\./);
+          assert.equal(url.searchParams.get("payload"), "not.is.null");
+          return Response.json(expired ? [] : [{ name: "Portal QR", payload: fixtures["merchant-qr"], expires_at: expiresAt }]);
         }
         assert.match(selected, /ip,device,recipient_id/);
         assert.doesNotMatch(selected, /payload/);
@@ -136,7 +160,10 @@ test("portal audit columns and QR previews are restricted to admin History", asy
   assert.equal(auditReads, 0);
   assert.deepEqual(await call("portal-admin-history"), [event]);
   assert.deepEqual(await call("portal-admin-generated-qr", { id: ownId }),
-    { name: "Portal QR", payload: fixtures["merchant-qr"] });
+    { name: "Portal QR", payload: fixtures["merchant-qr"], expires_at: expiresAt });
+  expired = true;
+  await assert.rejects(call("portal-admin-generated-qr", { id: ownId }), { status: 404 });
+  assert.deepEqual(await call("portal-admin-history"), [event]);
 });
 
 test("audit IP comes from the Vercel header and device text is bounded", () => {

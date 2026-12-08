@@ -10,6 +10,7 @@ const recipients = "/rest/v1/portal_recipients";
 const members = "/rest/v1/portal_members";
 const activity = "/rest/v1/portal_activity";
 const pageSize = 25;
+const portalDailyLimit = 5;
 
 function search(path, filters) {
   return path + "?" + new URLSearchParams(filters);
@@ -24,8 +25,12 @@ function requireId(id) {
   return id;
 }
 
-function savedPayment({ id, name, amount, payload, network, created_at }) {
-  return { id, name, amount, payload, network, created_at };
+function savedPayment({ id, name, amount, payload, network, created_at, expires_at }) {
+  return { id, name, amount, payload, network, created_at, expires_at };
+}
+
+function availableQrFilters() {
+  return { event: "eq.generate", expires_at: "gt." + new Date().toISOString(), payload: "not.is.null" };
 }
 
 export function requestAudit(headers, onVercel) {
@@ -52,11 +57,17 @@ export async function portalAction(db, userId, action, body, audit) {
   const ownership = { user_id: "eq." + userId };
   if (action === "portal-status") {
     const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const dayStart = today + "T00:00:00+08:00";
     const [generated, [approved]] = await Promise.all([
-      db(search(activity, { ...ownership, select: "id", event: "eq.generate", created_at: "gte." + today + "T00:00:00+08:00", limit: 20 })),
+      db(search(activity, { ...ownership, select: "id", event: "eq.generate", created_at: "gte." + dayStart, limit: portalDailyLimit })),
       db(search(recipients, { ...ownership, status: "eq.approved", select: "id,name" })),
     ]);
-    return { approved: approved ?? null, remaining: 20 - generated.length };
+    return {
+      approved: approved ?? null,
+      limit: portalDailyLimit,
+      remaining: portalDailyLimit - generated.length,
+      resets_at: new Date(Date.parse(dayStart) + 86400000).toISOString(),
+    };
   }
   if (action === "portal-save-recipient" || action === "portal-submit-recipient") {
     if (typeof body.payload !== "string") throw new RequestError(400, "Upload or paste the receiving QR.");
@@ -90,16 +101,18 @@ export async function portalAction(db, userId, action, body, audit) {
       p_user: userId, p_recipient: id, p_name: name, p_amount: amount, p_payload: payment.payload,
       p_network: payment.network, p_fingerprint: createHash("sha256").update(payment.payload).digest("hex"), ...audit,
     });
-    if (result.error === "limit") throw new RequestError(429, "You have used today's 20 QRs. Your limit resets at midnight Philippine time.");
+    if (result.error === "limit") {
+      throw new RequestError(429, `You have used today's ${portalDailyLimit} QRs. Your limit resets at midnight Philippine time.`);
+    }
     if (result.error === "access") throw new RequestError(403, "Your user portal access has been suspended.");
     if (!result.id) throw new RequestError(404, "Your receiving account changed. Refresh and try again.");
-    return { ...payment, id: result.id, name, amount, remaining: result.remaining };
+    return { ...payment, id: result.id, name, amount, remaining: result.remaining, expires_at: result.expires_at };
   }
   if (action === "saved-qrs" || action === "open-saved-qr") {
-    const filters = { ...ownership, event: "eq.generate", select: "id,name,amount,payload,network,created_at" };
+    const filters = { ...ownership, ...availableQrFilters(), select: "id,name,amount,payload,network,created_at,expires_at" };
     if (action === "open-saved-qr") {
       const [qr] = await db(search(activity, { ...filters, id: "eq." + requireId(body.id) }));
-      if (!qr) throw new RequestError(404, "This saved QR is unavailable.");
+      if (!qr) throw new RequestError(404, "This saved QR has expired or is unavailable.");
       return savedPayment(qr);
     }
     Object.assign(filters, { order: "created_at.desc,id.desc", limit: pageSize + 1 });
@@ -154,8 +167,9 @@ export async function portalAdminAction(db, action, body) {
   if (action === "portal-admin-receiving-qr" || action === "portal-admin-generated-qr") {
     const path = action === "portal-admin-receiving-qr" ? recipients : activity;
     const [qr] = await db(search(path, {
-      select: "name,payload", id: "eq." + requireId(body.id),
-      ...(path === activity ? { event: "eq.generate" } : {}),
+      select: path === activity ? "name,payload,expires_at" : "name,payload",
+      id: "eq." + requireId(body.id),
+      ...(path === activity ? availableQrFilters() : {}),
     }));
     if (!qr?.payload) throw new RequestError(404, "This QR is unavailable.");
     return qr;
@@ -165,7 +179,7 @@ export async function portalAdminAction(db, action, body) {
 
 function adminHistory(db) {
   return db(search(activity, {
-    select: "id,email,event,ip,device,recipient_id,recipient_name,name,amount,fingerprint,created_at",
+    select: "id,email,event,ip,device,recipient_id,recipient_name,name,amount,fingerprint,created_at,expires_at",
     order: "created_at.desc,id.desc", limit: 100,
   }));
 }

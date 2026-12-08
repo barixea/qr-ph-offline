@@ -4,6 +4,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { QrImage } from "./qr-image.jsx";
 import { decodeFile, encodeQr } from "./qr.js";
+import { qrExpiry, useDeadline } from "./qr-expiry.js";
 
 async function callApi(action, body, token) {
   const response = await fetch("/api/team", {
@@ -329,6 +330,11 @@ export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onExport
   const [error, setError] = useState("");
   const selection = useRef(null);
 
+  useDeadline(Math.min(...(entries ?? []).map(qrExpiry)), () => {
+    const now = Date.now();
+    setEntries(items => items.filter(item => qrExpiry(item) > now));
+  });
+
   useEffect(() => () => { selection.current = null; }, []);
 
   useEffect(() => {
@@ -376,6 +382,9 @@ export function TeamSavedQrs({ team, formatAmount, historyDate, onOpen, onExport
             <strong>{entry.name}</strong>
             <strong className="history-amount">{amount}</strong>
             <time dateTime={entry.created_at}>{historyDate.format(new Date(entry.created_at))}</time>
+            {entry.expires_at && <small>Expires <time dateTime={entry.expires_at}>
+              {historyDate.format(new Date(entry.expires_at))}
+            </time></small>}
           </div>
           <div className="team-saved-actions">
             {onOpen && <Button label={"Open " + label} className="small-button" isDisabled={busy || !entry.active}

@@ -12,6 +12,7 @@ import { deleteHistory, listHistory, packMatrix, unpackMatrix, writeHistory } fr
 import { createReceivingPayment, editPayment, normalizeAmount, readPayment } from "./payment.js";
 import { cardBackground, classicQrColors, decodeFile, downloadPng, drawCard, drawQr, loadQrArtwork, prepareQr } from "./qr.js";
 import { QrImage } from "./qr-image.jsx";
+import { qrExpiry, useDeadline } from "./qr-expiry.js";
 import { TeamAccountSettings } from "./team-account.jsx";
 import { PortalAdmin, PortalHistory } from "./portal-admin.jsx";
 import { PortalControls } from "./portal-controls.jsx";
@@ -345,6 +346,19 @@ function App({ team }) {
   } : null;
   const exportSource = savedExport ?? teamPayment;
   const exportPayment = savedExport ? teamCard(savedExport) : payment;
+  useDeadline(Math.min(qrExpiry(teamPayment), qrExpiry(savedExport)), () => {
+    const now = Date.now();
+    if (qrExpiry(teamPayment) <= now) {
+      setTeamPayment(null);
+      setLargeQrOpen(false);
+      setMotionRun(0);
+    }
+    if (qrExpiry(savedExport) <= now) setSavedExport(null);
+    if (qrExpiry(exportSource) <= now) {
+      exportId.current++;
+      setExportStatus("This QR expired.");
+    }
+  });
   const savedPayment = useMemo(() => historyEntry && ({
     matrix: unpackMatrix(historyEntry),
     name: historyEntry.name,
@@ -535,7 +549,7 @@ function App({ team }) {
   async function saveImage(asCard) {
     flushHistory();
     const current = ++exportId.current;
-    const isCurrent = () => current === exportId.current;
+    const isCurrent = () => current === exportId.current && qrExpiry(exportSource) > Date.now();
     setExportStatus("");
     try {
       const saved = exportSource?.id && await team.call("open-saved-qr", { id: exportSource.id });
@@ -665,6 +679,9 @@ function App({ team }) {
               {payment?.hasAmount && <p id="verified" className="verification" role="status">
                 <Icon name="check" /> Amount in QR
               </p>}
+              {teamPayment?.expires_at && <p className="message team-session-status">Saved until <time dateTime={teamPayment.expires_at}>
+                {historyDate.format(new Date(teamPayment.expires_at))}
+              </time></p>}
               {team && teamPayment && curtainsOpen && <Button label="Replay animation" variant="ghost"
                 className="team-replay" onClick={playReadyMotion} />}
             </div>

@@ -4,6 +4,7 @@ import { Dialog } from "@astryxdesign/core/Dialog";
 import { Table } from "@astryxdesign/core/Table";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { QrImage } from "./qr-image.jsx";
+import { qrExpiry, useDeadline } from "./qr-expiry.js";
 import { prepareQr } from "./qr.js";
 
 function PortalManagement({ team }) {
@@ -122,6 +123,8 @@ export function PortalHistory({ team, formatAmount, historyDate }) {
   const [previewing, setPreviewing] = useState(null);
   const [error, setError] = useState("");
 
+  useDeadline(qrExpiry(preview), () => setPreview(null));
+
   useEffect(() => {
     let current = true;
     team.call("portal-admin-history").then(result => {
@@ -138,7 +141,7 @@ export function PortalHistory({ team, formatAmount, historyDate }) {
     setError("");
     try {
       const qr = await team.call("portal-admin-generated-qr", { id: event.id });
-      setPreview({ name: qr.name, matrix: prepareQr(qr.payload) });
+      setPreview({ name: qr.name, matrix: prepareQr(qr.payload), expires_at: qr.expires_at });
     } catch (error) {
       setError(error.message);
     } finally {
@@ -160,10 +163,13 @@ export function PortalHistory({ team, formatAmount, historyDate }) {
     { key: "amount", header: "Amount", width: 115, renderCell: event =>
       event.event === "generate" ? formatAmount(event.amount) : "—" },
     { key: "fingerprint", header: "QR fingerprint", width: 170, renderCell: event => event.fingerprint || "—" },
-    { key: "id", header: "QR", width: 105, renderCell: event => event.event === "generate" ?
-      <Button label={"Preview QR for " + event.name} className="small-button"
+    { key: "id", header: "QR", width: 105, renderCell: event => {
+      if (event.event !== "generate") return "—";
+      if (qrExpiry(event) <= Date.now()) return "Expired";
+      return <Button label={"Preview QR for " + event.name} className="small-button"
         isLoading={previewing === event.id} isDisabled={previewing !== null && previewing !== event.id}
-        onClick={() => show(event)}>Preview</Button> : "—" },
+        onClick={() => show(event)}>Preview</Button>;
+    } },
   ];
 
   return <section className="payment-details team-form portal-audit" aria-labelledby="portal-audit-heading">
