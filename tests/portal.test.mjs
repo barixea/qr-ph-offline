@@ -20,6 +20,7 @@ test("portal users can save and use their own receiving QR immediately", async (
   let recipient;
   let revokedSessions = 0;
   let savedExpired = false;
+  let savedPayload = source.payload;
   const requests = [];
   mock.method(globalThis, "fetch", async (url, options) => {
     const data = options.body && JSON.parse(options.body);
@@ -63,7 +64,7 @@ test("portal users can save and use their own receiving QR immediately", async (
         assert.match(url.searchParams.get("expires_at"), /^gt\./);
         assert.equal(url.searchParams.get("payload"), "not.is.null");
         return Response.json(savedExpired || url.searchParams.get("id") === "eq." + otherId ? [] : [{
-          id: ownId, name: "Card label", amount: "23.00", payload: source.payload, expires_at: expiresAt,
+          id: ownId, name: "Card label", amount: "23.00", payload: savedPayload, expires_at: expiresAt,
           ip: "203.0.113.10", email: user.email,
         }]);
       }
@@ -72,10 +73,11 @@ test("portal users can save and use their own receiving QR immediately", async (
         assert.equal(data.p_recipient, ownId);
         assert.equal(data.p_ip, "203.0.113.10");
         assert.equal(data.p_name, "Card label");
-        assert.equal(readPayment(data.p_payload).fields.get("59"), source.fields.get("59"));
+        assert.equal(readPayment(data.p_payload).fields.get("27"), source.fields.get("27"));
         assert.match(data.p_fingerprint, /^[0-9a-f]{64}$/);
-        return Response.json(quota >= 5 ? { error: "limit" } :
-          { id: ownId, remaining: 5 - ++quota, expires_at: expiresAt });
+        if (quota >= 5) return Response.json({ error: "limit" });
+        savedPayload = data.p_payload;
+        return Response.json({ id: ownId, remaining: 5 - ++quota, expires_at: expiresAt });
       default:
         assert.fail("Unexpected request path " + url.pathname);
     }
@@ -94,15 +96,23 @@ test("portal users can save and use their own receiving QR immediately", async (
   assert.equal(saved.expires_at, expiresAt);
   assert.equal("ip" in saved || "email" in saved, false);
   assert.equal("ip" in await call("open-saved-qr", { id: ownId }), false);
-  const body = { id: ownId, amount: "23", name: "Card label", includeNameInQr: true, p_ip: "198.51.100.3" };
+  const body = { id: ownId, amount: "23", name: "Card label", p_ip: "198.51.100.3" };
   await assert.rejects(call("portal-generate", body), { status: 404 });
   await assert.rejects(call("portal-save-recipient", { payload: "invalid" }), { status: 400 });
   assert.deepEqual(await call("portal-save-recipient", { payload: source.payload, user_id: otherId, name: "Override" }),
     { id: ownId, name: source.name });
   for (let remaining = 4; remaining >= 0; remaining--) {
-    const issued = await call("portal-generate", body);
+    const includeNameInQr = remaining === 4;
+    const issued = await call("portal-generate", { ...body, includeNameInQr });
     assert.equal(issued.remaining, remaining);
     assert.equal(issued.expires_at, expiresAt);
+    const expectedQrName = includeNameInQr ? body.name : source.name;
+    assert.equal(readPayment(issued.payload).name, expectedQrName);
+    assert.equal(issued.name, body.name);
+    if (includeNameInQr) {
+      const reopened = await call("open-saved-qr", { id: ownId });
+      assert.equal(readPayment(reopened.payload).name, body.name);
+    }
   }
   savedExpired = true;
   assert.deepEqual((await call("saved-qrs")).entries, []);

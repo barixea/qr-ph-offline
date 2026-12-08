@@ -50,10 +50,12 @@ export function PortalControls({ team, onIssue }) {
     {status && <>
       {receivingAccount ? <form className="team-form" onSubmit={event => {
         event.preventDefault();
-        const displayName = new FormData(event.currentTarget).get("displayName") ?? "";
+        const fields = new FormData(event.currentTarget);
+        const displayName = fields.get("displayName") ?? "";
+        const includeNameInQr = fields.has("includeNameInQr");
         setName(displayName);
         run(async () => {
-          const qr = await team.call("portal-generate", { id: receivingAccount.id, name: displayName, amount });
+          const qr = await team.call("portal-generate", { id: receivingAccount.id, name: displayName, amount, includeNameInQr });
           setStatus(previous => ({ ...previous, remaining: qr.remaining }));
           onIssue(qr);
         });
@@ -61,6 +63,11 @@ export function PortalControls({ team, onIssue }) {
         <div><span>Receiving account</span><br /><strong>{receivingAccount.name}</strong></div>
         <TextInput label="Card display name" htmlName="displayName" value={name} onChange={setName}
           description="Shown on the payment card and QR download." width="100%" maxLength={60} />
+        <label className="team-name-option">
+          <input type="checkbox" name="includeNameInQr" aria-describedby="portal-qr-name-help" />
+          Include custom name in the QR
+        </label>
+        <p className="message" id="portal-qr-name-help">The name inside the QR uses up to 25 basic Latin characters.</p>
         <TextInput label="Amount (PHP)" value={amount} onChange={setAmount} width="100%" maxLength={13}
           inputMode="decimal" placeholder="Open amount" />
         <p className="message" role="status">{status.remaining} of {status.limit} QRs left today. Resets at midnight Philippine time.</p>

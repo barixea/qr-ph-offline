@@ -103,7 +103,7 @@ export async function portalAction(db, userId, action, body, audit) {
     let amount, payment;
     try {
       amount = paymentAmount(body.amount);
-      payment = generateTeamPayment(recipient, amount);
+      payment = generateTeamPayment(recipient, amount, { name: alias, includeNameInQr: body.includeNameInQr === true });
     } catch (error) {
       throw new RequestError(400, error.message);
     }
