@@ -123,7 +123,7 @@ function keepDialogFocus(event) {
 function AppHeader({ team, portal = team?.portal }) {
   return <header className="app-header">
     {portal ? <div className="portal-brand">
-      <span className="portal-cube" aria-hidden="true" />
+      <img className="portal-cube" src={philippineCube} alt="" width="28" height="28" />
       <strong>PHC</strong>
     </div> : <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />}
     {team && <section className="team-account" aria-label="Signed-in account">
