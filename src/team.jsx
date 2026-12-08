@@ -103,10 +103,11 @@ export function TeamGate({ App, Header, ThemeProvider, portal }) {
 
   if (session) return <App team={{ user: session.user, call, signOut, changePassword, accountError: error, portal }} />;
   return <ThemeProvider>
-    <section className="app team-app team-sign-in">
-      <Header />
+    <section className={"app team-app team-sign-in" + (portal ? " portal-app" : "")}>
+      <Header portal={portal} />
       <main className="workspace">
-        <h1 className="panel-title">{portal ? "QR Ph User Portal" : "QR Ph Team"}</h1>
+        <h1 className="panel-title">{portal ? "User Portal" : "QR Ph Team"}</h1>
+        {portal && <p className="portal-credit">Created by PHC-Shade</p>}
         {checking ? <p className="message team-session-status" role="status">Checking sign-in…</p> :
         <form className="payment-details team-form" onSubmit={login}>
           <h2>{portal ? "User sign-in" : "Admin sign-in"}</h2>

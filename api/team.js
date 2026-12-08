@@ -18,6 +18,7 @@ const savedPageSize = 25;
 const savedTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
 const sessionCookie = "__Host-qr-team";
 const sessionAge = 7 * 24 * 60 * 60;
+const maxRequestBytes = 32 * 1024;
 
 function rememberedToken(cookie = "") {
   return cookie.match(/(?:^|;\s*)__Host-qr-team=([A-Za-z0-9_-]+)(?:;|$)/)?.[1];
@@ -78,6 +79,22 @@ export async function teamRequest(action, body, token, env = process.env, refres
     return record;
   }
 
+  async function signOut(accessToken) {
+    await supabase("/auth/v1/logout?scope=local", { key: publicKey, bearer: accessToken, method: "POST" });
+  }
+
+  async function checkPortalSession(result, audit) {
+    try {
+      if (audit) await recordPortalLogin(supabase, result.user.id, audit);
+      else await portalAccess(supabase, result.user.id);
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 403 && result.access_token) {
+        await signOut(result.access_token).catch(() => {});
+      }
+      throw error;
+    }
+  }
+
   if (action === "login") {
     if (typeof body.email !== "string" || body.email.length > 254 ||
         typeof body.password !== "string" || !body.password || body.password.length > 200) {
@@ -86,7 +103,7 @@ export async function teamRequest(action, body, token, env = process.env, refres
     const result = await supabase("/auth/v1/token?grant_type=password", {
       key: publicKey, data: { email: body.email.trim(), password: body.password },
     });
-    if (portal) await recordPortalLogin(supabase, result.user.id, requestAudit(headers, env.VERCEL === "1"));
+    if (portal) await checkPortalSession(result, requestAudit(headers, env.VERCEL === "1"));
     else await admin(result.user);
     return {
       user: { email: result.user.email },
@@ -98,14 +115,14 @@ export async function teamRequest(action, body, token, env = process.env, refres
     const result = await supabase("/auth/v1/token?grant_type=refresh_token", {
       key: publicKey, data: { refresh_token: refreshToken },
     });
-    if (portal) await portalAccess(supabase, result.user.id);
+    if (portal) await checkPortalSession(result);
     else await admin(result.user);
     return { user: { email: result.user.email }, token: result.access_token, refreshToken: result.refresh_token };
   }
   if (action === "logout") {
     if (token) {
       try {
-        await supabase("/auth/v1/logout?scope=local", { key: publicKey, bearer: token, method: "POST" });
+        await signOut(token);
       } catch (error) {
         if (error.status !== 401) throw error;
       }
@@ -156,9 +173,7 @@ export async function teamRequest(action, body, token, env = process.env, refres
         data: { current_password: currentPassword, password: newPassword },
       });
     } finally {
-      await supabase("/auth/v1/logout?scope=local", {
-        key: publicKey, bearer: verified.access_token, method: "POST",
-      }).catch(() => {});
+      await signOut(verified.access_token).catch(() => {});
     }
     return { ok: true };
   }
@@ -272,12 +287,22 @@ export default async function handler(request, response) {
     response.setHeader("Allow", "POST");
     return response.status(405).json({ error: "Use POST." });
   }
+  const { origin, host, "sec-fetch-site": fetchSite } = request.headers;
+  const allowedOrigin = host && (origin === `https://${host}` ||
+    (process.env.VERCEL !== "1" && origin === `http://${host}`));
+  if ((fetchSite !== undefined && fetchSite !== "same-origin") || (origin !== undefined && !allowedOrigin)) {
+    return response.status(403).json({ error: "Open this site directly to continue." });
+  }
   if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
     return response.status(415).json({ error: "Use JSON." });
   }
   try {
     const body = request.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RequestError(400, "Enter a valid request.");
+    if (Number(request.headers["content-length"]) > maxRequestBytes ||
+      Buffer.byteLength(JSON.stringify(body)) > maxRequestBytes) {
+      throw new RequestError(413, "This request is too large.");
+    }
     const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (body.action === "logout") writeSessionCookie(response);
     const result = await teamRequest(body.action, body, token, process.env, rememberedToken(request.headers.cookie), request.headers);

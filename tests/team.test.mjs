@@ -316,3 +316,37 @@ test("password changes verify the current password and clear the remembered cook
   assert.equal(denied.status, 403);
   assert.match(denied.headers["Set-Cookie"], /^__Host-qr-team=; Max-Age=0;/);
 });
+
+test("the API rejects cross-origin and oversized browser requests before processing a session", async () => {
+  async function request(headers, body = { action: "restore" }) {
+    const result = { headers: {} };
+    await handler({ method: "POST", body, headers: {
+      host: "portal.example.invalid", "content-type": "application/json", ...headers,
+    } }, {
+      setHeader(name, value) { result.headers[name] = value; },
+      status(code) { result.status = code; return this; },
+      json(value) { result.body = value; },
+    });
+    return result;
+  }
+
+  for (const headers of [
+    { origin: "https://another.example.invalid" },
+    { origin: "null" },
+    { "sec-fetch-site": "same-site" },
+    { "sec-fetch-site": "cross-site" },
+    { origin: "https://portal.example.invalid:8443", "sec-fetch-site": "same-origin" },
+  ]) {
+    const blocked = await request(headers, { action: "logout" });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.headers["Set-Cookie"], undefined);
+  }
+  const sameOrigin = { origin: "https://portal.example.invalid", "sec-fetch-site": "same-origin" };
+  const valid = await request(sameOrigin);
+  assert.equal(valid.status, 200);
+  assert.equal(valid.headers["Cache-Control"], "no-store");
+  assert.equal(valid.body, null);
+  assert.equal((await request({})).status, 200);
+  assert.equal((await request({ ...sameOrigin, "content-length": "40000" })).status, 413);
+  assert.equal((await request(sameOrigin, { action: "restore", excess: "😀".repeat(9000) })).status, 413);
+});

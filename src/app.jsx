@@ -119,9 +119,12 @@ function keepDialogFocus(event) {
   }
 }
 
-function AppHeader({ team }) {
+function AppHeader({ team, portal = team?.portal }) {
   return <header className="app-header">
-    <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />
+    {portal ? <div className="portal-brand">
+      <img src={philippineCube} alt="" width="40" height="40" />
+      <strong>PHC</strong>
+    </div> : <img className="brand" src={qrPhLogo} alt="QR Ph" width="64" height="15" />}
     {team && <section className="team-account" aria-label="Signed-in account">
       <small>{team.user.email}{team.portal ? "" : " · Admin"}</small>
       <Button label="Sign out" className="small-button" clickAction={team.signOut} />
@@ -590,7 +593,7 @@ function App({ team }) {
       <div className={team ? "app team-app" + (team.portal ? " portal-app" : "") : "app"}>
         <AppHeader team={team} />
         <main className="workspace" ref={workspace}>
-          <h1 className="visually-hidden">{team?.portal ? "QR Ph User Portal" : team ? "QR Ph Team" : "QR Ph Offline"}</h1>
+          <h1 className="visually-hidden">{team?.portal ? "PHC User Portal" : team ? "QR Ph Team" : "QR Ph Offline"}</h1>
           <section className={team ? "panel team-preview" : "panel"} id="preview-panel"
             aria-labelledby="preview-heading" hidden={activePanel !== "preview"}>
             <h2 className="panel-title preview-title" id="preview-heading" tabIndex={-1}>Payment Card</h2>

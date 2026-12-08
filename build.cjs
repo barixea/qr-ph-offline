@@ -86,7 +86,7 @@ const policy = [
 const values = {
   __CONTENT_POLICY__: policy,
   __SCRIPT__: script,
-  __TITLE__: portal ? "QR Ph User Portal" : team ? "QR Ph Team" : "QR Ph Offline",
+  __TITLE__: portal ? "PHC User Portal" : team ? "QR Ph Team" : "QR Ph Offline",
 };
 const html = read("src/index.html").replace(/__CONTENT_POLICY__|__SCRIPT__|__TITLE__/g, key => values[key]);
 if (team) {

@@ -17,6 +17,7 @@ test("portal users can save and use their own receiving QR immediately", async (
   let active = true;
   let quota = 0;
   let recipient;
+  let revokedSessions = 0;
   const requests = [];
   mock.method(globalThis, "fetch", async (url, options) => {
     const data = options.body && JSON.parse(options.body);
@@ -24,6 +25,11 @@ test("portal users can save and use their own receiving QR immediately", async (
     switch (url.pathname) {
       case "/auth/v1/token":
         return Response.json({ user, access_token: "signed-in" });
+      case "/auth/v1/logout":
+        assert.equal(url.searchParams.get("scope"), "local");
+        assert.equal(options.headers.Authorization, "Bearer signed-in");
+        revokedSessions++;
+        return new Response(null, { status: 204 });
       case "/auth/v1/user":
         return Response.json(user);
       case "/rest/v1/team_members":
@@ -86,6 +92,8 @@ test("portal users can save and use their own receiving QR immediately", async (
   await assert.rejects(call("portal-generate", body), { status: 429 });
   active = false;
   await assert.rejects(call("login", { email: user.email, password: "test-password" }), { status: 403 });
+  await assert.rejects(teamRequest("restore", {}, null, portal, "remembered"), { status: 403 });
+  assert.equal(revokedSessions, 2);
   await assert.rejects(call("portal-save-recipient", { payload: source.payload }), { status: 403 });
   await assert.rejects(call("saved-qrs"), { status: 403 });
   assert.ok(requests.includes("/rest/v1/rpc/portal_login"));
