@@ -601,17 +601,30 @@ canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 1; }
 .portal-brand {
   display: flex;
   align-items: center;
-  gap: .65rem;
+  gap: .55rem;
   color: var(--champagne);
-  font: 600 1.35rem/1 var(--heading-font);
-  letter-spacing: .08em;
+  font: 500 1.25rem/1 var(--heading-font);
+  letter-spacing: .07em;
 }
 .portal-brand strong { font-weight: inherit; }
-.portal-brand img {
-  display: block;
-  inline-size: 2.5rem;
-  block-size: auto;
-  filter: grayscale(1) sepia(1) saturate(1.8) brightness(1.19);
+.portal-cube {
+  --cube-outline: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  position: relative;
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.75rem;
+  clip-path: var(--cube-outline);
+  background: currentColor;
+}
+.portal-cube::before {
+  content: "";
+  position: absolute;
+  inset: .08rem;
+  clip-path: var(--cube-outline);
+  background: conic-gradient(from 60deg,
+    color-mix(in srgb, var(--champagne) 40%, var(--card-background)) 0deg 120deg,
+    color-mix(in srgb, var(--champagne) 65%, var(--card-background)) 120deg 240deg,
+    color-mix(in srgb, var(--champagne) 88%, var(--card-background)) 240deg 360deg);
 }
 .portal-app .team-account {
   justify-content: flex-end;
